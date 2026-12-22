@@ -398,7 +398,19 @@ class ReceiverGestureVerification : Instrumentation() {
         motion(MotionEvent.ACTION_UP, floatArrayOf(end), y)
     }
 
-    private fun tap(node: Node) = tapAt(node.bounds.centerX().toFloat(), node.bounds.centerY().toFloat())
+    private fun tap(node: Node) {
+        awaitFocus()
+        tapAt(node.bounds.centerX().toFloat(), node.bounds.centerY().toFloat())
+    }
+
+    /** Um diálogo que ainda está fechando, como o da permissão, receberia o toque no lugar do app. */
+    private fun awaitFocus() {
+        val deadline = SystemClock.uptimeMillis() + 10_000
+        while (!activity.hasWindowFocus()) {
+            check(SystemClock.uptimeMillis() < deadline) { "O app não voltou ao primeiro plano." }
+            SystemClock.sleep(50)
+        }
+    }
 
     private fun tapAt(x: Float, y: Float) {
         downTime = SystemClock.uptimeMillis()
