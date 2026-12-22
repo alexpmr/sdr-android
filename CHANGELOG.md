@@ -1,5 +1,10 @@
 # Histórico do PT2VHF SDR Tool
 
+## 0.6.1-alpha
+
+- O **Voltar** do Android encerra a recepção e fecha o app, em vez de só minimizar.
+- Botão **✕** no topo para fechar o app em qualquer aparelho, inclusive com navegação por gestos.
+
 ## 0.6.0-alpha
 
 - Nome embaixo do ícone reduzido para **SDR**.

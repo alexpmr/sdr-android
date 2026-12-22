@@ -3,6 +3,7 @@ package io.github.alexpmr.sdrandroid
 import android.Manifest
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
+import android.app.ActivityManager
 import android.app.Instrumentation
 import android.content.Intent
 import android.graphics.Bitmap
@@ -11,6 +12,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.InputDevice
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -364,8 +366,25 @@ class ReceiverGestureVerification : Instrumentation() {
         tap(pick)
         val tuned = awaitFrequency { abs(it - selected) <= 100 }
         notes.add("OK | tocar em resultado do scanner | VFO em ${tuned.text}")
-        tap(awaitText("Desligar"))
-        awaitText("DESLIGADO")
+
+        sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        awaitClosed()
+        notes.add("OK | Voltar durante a recepção | app encerrado e fora dos recentes")
+        activity = open()
+        tap(awaitNode { it.description == "Fechar o app" })
+        awaitClosed()
+        notes.add("OK | botão ✕ | app encerrado e fora dos recentes")
+    }
+
+    private fun awaitClosed() {
+        val tasks = targetContext.getSystemService(ActivityManager::class.java)
+        val deadline = SystemClock.uptimeMillis() + 10_000
+        while (!activity.isDestroyed || tasks.appTasks.isNotEmpty()) {
+            check(SystemClock.uptimeMillis() < deadline) {
+                "O app não fechou: destruído=${activity.isDestroyed}, tarefas=${tasks.appTasks.size}"
+            }
+            SystemClock.sleep(100)
+        }
     }
 
     private fun pinch(plot: Rect) {

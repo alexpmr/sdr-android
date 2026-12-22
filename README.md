@@ -2,7 +2,7 @@
 
 Receptor SDR Android em versão alfa. A abertura apresenta a identidade PT2VHF com espectro e waterfall por cinco segundos em primeiro plano.
 
-A versão em desenvolvimento é **0.6.0-alpha**. Consulte o [histórico de versões](CHANGELOG.md), o [plano de trabalho](docs/plano-de-trabalho.md) e os relatórios de teste [do receptor](docs/testes-0.2.0.md), [dos gestos e do scanner](docs/testes-0.3.0.md), [do SSTV](docs/testes-0.4.0-sstv.md), [do RTL-SDR por USB](docs/testes-0.5.0-usb.md) e [da análise de áudio](docs/testes-0.6.0-audio.md).
+A versão em desenvolvimento é **0.6.1-alpha**. Consulte o [histórico de versões](CHANGELOG.md), o [plano de trabalho](docs/plano-de-trabalho.md) e os relatórios de teste [do receptor](docs/testes-0.2.0.md), [dos gestos e do scanner](docs/testes-0.3.0.md), [do SSTV](docs/testes-0.4.0-sstv.md), [do RTL-SDR por USB](docs/testes-0.5.0-usb.md) e [da análise de áudio](docs/testes-0.6.0-audio.md).
 
 ## Recepção
 
@@ -13,7 +13,7 @@ A versão em desenvolvimento é **0.6.0-alpha**. Consulte o [histórico de vers�
 - Ajuste a frequência pelos botões, pela entrada em MHz ou tocando no espectro. O gráfico mostra os limites da captura, o canal demodulado e o histórico do waterfall.
 - A pinça amplia o espectro e o waterfall juntos. Com zoom, arraste na horizontal para percorrer a faixa de IQ recebida. **Zoom** restaura a visão completa.
 - **Scanner** atualiza os sinais encontrados na janela visível. Toque em um resultado para sintonizá-lo. **Auto sintonia** seleciona uma portadora perto do VFO ou o sinal mais forte da janela. O ajuste fino de USB e LSB é feito pelo VFO.
-- O nível do canal é relativo em dBFS. **SQL** regula o squelch. A recepção é encerrada ao sair da tela do app e pode ser ligada novamente.
+- O nível do canal é relativo em dBFS. **SQL** regula o squelch. A recepção é encerrada ao sair da tela do app e pode ser ligada novamente. O **✕** no topo ou o Voltar do Android fecham o app; o gesto de ir para a tela inicial apenas o minimiza.
 
 A importação de WAV IQ e as memórias fazem parte dos próximos marcos.
 

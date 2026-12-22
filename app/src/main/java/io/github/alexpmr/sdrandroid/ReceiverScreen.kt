@@ -141,6 +141,8 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         content.addView(row {
             addView(title, LinearLayout.LayoutParams(0, -2, 1f))
             addView(status)
+            addView(control("✕") { activity.close() }.apply { contentDescription = "Fechar o app" },
+                LinearLayout.LayoutParams(dp(44), dp(42)).apply { marginStart = dp(10) })
         })
         content.addView(row {
             addView(sourceButton, LinearLayout.LayoutParams(0, dp(46), 1f))
