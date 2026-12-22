@@ -37,7 +37,7 @@ internal class ReceiverEngine(
             var current = tuning
             var frequency = current.frequency
             var mode = current.mode
-            var center = centerFor(frequency)
+            var center = captureCenter(frequency)
             source.open(center)
 
             val rate = source.rate
@@ -52,7 +52,7 @@ internal class ReceiverEngine(
             var frameIndex = 0
             onConnected()
 
-            PcmPlayer().use { player ->
+            PcmPlayer(source.audioBufferMs).use { player ->
                 while (!closed) {
                     current = tuning
                     if (current.frequency != frequency || current.mode != mode) {
@@ -60,10 +60,14 @@ internal class ReceiverEngine(
                         mode = current.mode
                         val offsetLimit = rate * 0.46 - maxOf(abs(mode.low), abs(mode.high))
                         if (abs(frequency - center) > offsetLimit) {
-                            center = centerFor(frequency)
+                            center = captureCenter(frequency)
                             source.tune(center)
-                            // A live TCP source may still have IQ from the previous center in flight.
-                            if (source is RtlTcpSource) repeat(3) { source.read(i, q) }
+                            // Silence replaces the dropped IQ so the audio cushion is not consumed.
+                            audio.fill(0f)
+                            repeat(source.settleBlocks) {
+                                source.read(i, q)
+                                player.write(audio, audio.size)
+                            }
                         }
                         processor = ChannelDsp(rate, frequency - center, mode)
                         quietBlocks = 8
@@ -87,13 +91,11 @@ internal class ReceiverEngine(
                 }
             }
         } catch (error: Exception) {
-            if (!closed) onError(readableError(error))
+            if (!closed) onError(source.explain(error) ?: readableError(error))
         } finally {
             runCatching { source.close() }
         }
     }
-
-    private fun centerFor(frequency: Long): Long = (frequency - 15_000).coerceAtLeast(MIN_FREQUENCY)
 
     private fun readableError(error: Exception): String = when (error) {
         is UnknownHostException -> "Endereço do servidor não encontrado."
@@ -104,7 +106,7 @@ internal class ReceiverEngine(
     }
 }
 
-private class PcmPlayer : Closeable {
+private class PcmPlayer(bufferMs: Int) : Closeable {
     private val track: AudioTrack
 
     init {
@@ -123,7 +125,7 @@ private class PcmPlayer : Closeable {
                     .setEncoding(AudioFormat.ENCODING_PCM_FLOAT).build()
             )
             .setTransferMode(AudioTrack.MODE_STREAM)
-            .setBufferSizeInBytes(maxOf(minimum * 2, AUDIO_RATE * 4 / 12))
+            .setBufferSizeInBytes(maxOf(minimum * 2, AUDIO_RATE / 1_000 * bufferMs * Float.SIZE_BYTES))
             .build()
         try {
             check(track.state == AudioTrack.STATE_INITIALIZED) { "A saída de áudio não inicializou." }

@@ -43,6 +43,9 @@ internal data class RadioFrame(
     val squelchOpen: Boolean
 )
 
+/** Centro da captura, deslocado para tirar o canal de cima do pico de DC do dongle. */
+internal fun captureCenter(frequency: Long): Long = (frequency - 15_000).coerceAtLeast(MIN_FREQUENCY)
+
 internal data class Endpoint(val host: String, val port: Int)
 
 internal fun parseFrequencyMhz(value: String): Long? = runCatching {

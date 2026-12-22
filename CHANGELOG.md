@@ -1,5 +1,15 @@
 # Histórico do PT2VHF SDR Tool
 
+## 0.5.0-alpha
+
+- Fonte RTL-SDR por USB OTG, pelo app SDR driver (`iqsrc://`), com escolha entre drivers instalados e atalho para o Google Play.
+- Mensagens em português para dongle ausente, ocupado, sem permissão ou sem energia, e nome do dongle exibido ao conectar.
+- Liberação do dongle ao desligar, ao sair do app e quando o áudio não é concedido.
+- Folga de áudio ajustada às transferências do USB e preservada na troca de frequência.
+- Identificador do app alterado para `com.pt2vhf.sdr`. A 0.4.0-alpha precisa ser desinstalada.
+- Ícone adaptável e acesso à política de privacidade no app.
+- GitHub Actions com testes, lint, APK, AAB conferido e emuladores de API 28 e 35.
+
 ## 0.4.0-alpha
 
 - Recepção SSTV pelo áudio demodulado do SDR, pelo microfone Android e por WAV PCM16.

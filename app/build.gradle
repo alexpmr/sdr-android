@@ -3,18 +3,44 @@ plugins {
     id 'org.jetbrains.kotlin.android' version '2.1.20'
 }
 
+// Chave de upload do Play. Sem ela, o AAB de release sai sem assinatura.
+def uploadKeystore = System.getenv('PT2VHF_SIGNING_STORE_FILE')
+
 android {
     namespace 'io.github.alexpmr.sdrandroid'
     compileSdk 36
     buildToolsVersion '35.0.0'
 
     defaultConfig {
-        applicationId 'io.github.alexpmr.sdrandroid'
+        applicationId 'com.pt2vhf.sdr'
         minSdk 28
         targetSdk 36
-        versionCode 6
-        versionName '0.4.0-alpha'
+        versionCode 7
+        versionName '0.5.0-alpha'
         testInstrumentationRunner 'io.github.alexpmr.sdrandroid.ReceiverGestureVerification'
+    }
+
+    if (uploadKeystore) {
+        signingConfigs {
+            upload {
+                storeFile file(uploadKeystore)
+                storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('ANDROID_KEY_ALIAS')
+                keyPassword System.getenv('ANDROID_KEY_PASSWORD')
+            }
+        }
+        buildTypes.release.signingConfig signingConfigs.upload
+    }
+
+    sourceSets {
+        test.java.srcDir '../verification'
+    }
+
+    testOptions {
+        unitTests.all {
+            // As suítes informam cada cenário na saída padrão.
+            testLogging.showStandardStreams = true
+        }
     }
 
     compileOptions {
@@ -27,4 +53,8 @@ kotlin {
     compilerOptions {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
     }
+}
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
 }

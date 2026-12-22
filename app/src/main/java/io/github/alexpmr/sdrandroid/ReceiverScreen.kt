@@ -37,6 +37,7 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         squelch = prefs.getFloat("squelch", -999f).takeIf { it in -90f..-20f }
     )
     private var endpoint: Endpoint? = null
+    private var usb = prefs.getBoolean("usb", false)
     private var engine: ReceiverEngine? = null
     private var session = 0
     private var scanning = false
@@ -181,6 +182,10 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         })
         content.addView(presetsTitle, spaced(11))
         content.addView(presets, spaced(5))
+        content.addView(control("Política de privacidade") {
+            if (!activity.openLink(PRIVACY_URL)) showMessage("Leia a política em $PRIVACY_URL")
+        }, spaced(18))
+        updateSource()
         updateTuner()
     }
 
@@ -201,13 +206,37 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
     }
 
     private fun start() {
+        if (usb) {
+            status.text = "ABRINDO USB"
+            status.setTextColor(ACCENT)
+            showMessage(null)
+            activity.requestUsb(captureCenter(tuning.frequency))
+        } else {
+            receive(endpoint?.let(::RtlTcpSource) ?: SimulatorSource())
+        }
+    }
+
+    fun usbOpened(opened: UsbSession) {
+        stop()
+        if (receive(UsbDriverSource(opened))) showMessage(opened.device?.let { "Dongle: $it" })
+    }
+
+    fun usbFailed(reason: String?) {
+        status.text = "DESLIGADO"
+        status.setTextColor(SPLASH_MUTED)
+        showMessage(reason)
+    }
+
+    private fun receive(source: IqSource): Boolean {
         if (audioManager.requestAudioFocus(audioFocus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+            source.close()
+            status.text = "DESLIGADO"
+            status.setTextColor(SPLASH_MUTED)
             showMessage("O Android não liberou a saída de áudio.")
-            return
+            return false
         }
         val token = ++session
         val pendingFrame = AtomicReference<RadioFrame?>()
-        val source = endpoint?.let(::RtlTcpSource) ?: SimulatorSource()
         val receiver = ReceiverEngine(
             source, tuning,
             onConnected = {
@@ -241,22 +270,41 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         powerButton.text = "Desligar"
         showMessage(null)
         receiver.start()
+        return true
     }
 
     private fun showSourcePicker() {
         AlertDialog.Builder(activity).setTitle("Fonte IQ")
-            .setItems(arrayOf("Simulador", "Servidor rtl_tcp")) { _, selected ->
-                if (selected == 0) selectSource(null) else showEndpointInput()
+            .setItems(arrayOf("Simulador", "RTL-SDR por USB (OTG)", "Servidor rtl_tcp")) { _, selected ->
+                when (selected) {
+                    0 -> selectSource(null)
+                    1 -> selectSource(null, usbDongle = true)
+                    else -> showEndpointInput()
+                }
             }.show()
     }
 
-    private fun selectSource(value: Endpoint?) {
+    private fun selectSource(value: Endpoint?, usbDongle: Boolean = false) {
         stop()
         endpoint = value
-        sourceButton.text = if (value == null) "Simulador  ▾" else "rtl_tcp  ▾"
-        presetsTitle.visibility = if (value == null) VISIBLE else GONE
+        usb = usbDongle
+        prefs.edit().putBoolean("usb", usb).apply()
+        updateSource()
+        showMessage(when {
+            usb -> "Conecte o dongle com um cabo OTG e toque em Ligar."
+            else -> value?.let { "${it.host}  ·  porta ${it.port}" }
+        })
+    }
+
+    private fun updateSource() {
+        val simulator = !usb && endpoint == null
+        sourceButton.text = when {
+            usb -> "RTL-SDR USB  ▾"
+            simulator -> "Simulador  ▾"
+            else -> "rtl_tcp  ▾"
+        }
+        presetsTitle.visibility = if (simulator) VISIBLE else GONE
         presets.visibility = presetsTitle.visibility
-        showMessage(value?.let { "${it.host}  ·  porta ${it.port}" })
     }
 
     private fun showEndpointInput() {
@@ -495,6 +543,7 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
     private fun getString(id: Int) = activity.getString(id)
 
     private companion object {
+        const val PRIVACY_URL = "https://github.com/alexpmr/sdr-android/blob/main/docs/privacidade.md"
         const val ACCENT = 0xFF63DEEF.toInt()
         const val PANEL = 0xFF101F3C.toInt()
         const val CONTROL = 0xFF172E4B.toInt()

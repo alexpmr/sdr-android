@@ -1,0 +1,21 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <application>
+        <!-- Ocupa o lugar do SDR driver nos testes: mesmo intent, mesmo protocolo, sem dongle. -->
+        <activity
+            android:name="io.github.alexpmr.sdrandroid.FakeDriverActivity"
+            android:exported="true"
+            android:label="Driver de teste"
+            android:theme="@android:style/Theme.Dialog">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="iqsrc" />
+            </intent-filter>
+        </activity>
+        <service
+            android:name="io.github.alexpmr.sdrandroid.FakeDriverService"
+            android:exported="false" />
+    </application>
+</manifest>
