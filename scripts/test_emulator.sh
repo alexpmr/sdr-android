@@ -11,9 +11,9 @@ failed=0
 for scenario in receiver usb; do
   adb shell pm clear "$app" > /dev/null
   adb logcat -c || true
-  adb shell am instrument -w -e scenario "$scenario" \
+  adb shell am instrument -w -r -e scenario "$scenario" \
     "$app.test/io.github.alexpmr.sdrandroid.ReceiverGestureVerification" | tee "$out/$scenario.txt"
-  # am instrument termina com 0 mesmo quando o teste falha.
+  # am instrument termina com 0 mesmo quando o teste falha, e só o modo -r mostra o código.
   if ! grep -q 'INSTRUMENTATION_CODE: -1' "$out/$scenario.txt"; then
     echo "::error::Cenário $scenario falhou"
     adb exec-out screencap -p > "$out/$scenario-falha.png" || true

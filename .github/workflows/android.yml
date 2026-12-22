@@ -91,3 +91,39 @@ jobs:
           name: emulador-api-${{ matrix.api }}
           path: emulator-output/
           retention-days: 14
+
+  draft:
+    name: Rascunho de release para testes
+    # Só para branches deste repositório. O rascunho é visível apenas a quem pode editar o projeto.
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: [build, emulator]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Atualizar o rascunho
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(sed -n "s/.*versionName '\(.*\)'/\1/p" app/build.gradle)
+          mkdir dist
+          cp artifacts/sdr-tool-android-debug-apk/app-debug.apk "dist/PT2VHF-SDR-Tool-$version-debug.apk"
+          cp artifacts/sdr-tool-android-aab-sem-assinatura/app-release.aab "dist/PT2VHF-SDR-Tool-$version-sem-assinatura.aab"
+          for image in artifacts/emulador-api-*/*.png; do
+            cp "$image" "dist/$(basename "$(dirname "$image")")-$(basename "$image")"
+          done
+          (cd dist && sha256sum ./* > SHA256SUMS.txt)
+          tag="v$version"
+          if ! gh release view "$tag" > /dev/null 2>&1; then
+            gh release create "$tag" --draft --prerelease --title "PT2VHF SDR Tool Android $version (testes)" \
+              --notes "Pacotes de teste gerados pelo CI. Não publicar."
+          fi
+          if [ "$(gh release view "$tag" --json isDraft --jq .isDraft)" != true ]; then
+            echo "A versão $version já foi publicada; aumente versionName."; exit 0
+          fi
+          gh release upload "$tag" dist/* --clobber
