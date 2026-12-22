@@ -1,0 +1,27 @@
+# Histórico do PT2VHF SDR Tool
+
+## 0.4.0-alpha
+
+- Recepção SSTV pelo áudio demodulado do SDR, pelo microfone Android e por WAV PCM16.
+- Modos Robot 36, Robot 72, Martin M1 e M2, Scottie S1 e S2 e PD120 identificados pelo cabeçalho VIS.
+- Visualização progressiva do quadro e exportação em PNG.
+- Suíte para os sete modos, validação de paridade, quadros parciais, áudio WAV e IQ demodulado em NFM.
+
+## 0.3.0-alpha
+
+- Zoom por pinça no espectro e waterfall, arraste lateral e restauração da janela completa.
+- Scanner da faixa visível e sintonia de um resultado por toque.
+- Auto sintonia de portadoras próxima do VFO.
+- Instrumentação Android de eventos multitoque e suíte de verificação estendida no PC.
+
+## 0.2.0-alpha
+
+- Receptor com simulador e fonte de rede `rtl_tcp`.
+- Sintonia em MHz, espectro, waterfall, volume, squelch e nível em dBFS.
+- Demodulação NFM, WFM, AM, USB, LSB e CW.
+- Testes com áudio sintético, servidor local e emulador Android.
+
+## 0.1.2-splash
+
+- Tela de abertura PT2VHF com torre, satélite, horizonte terrestre, espectro e waterfall.
+- Transição ao receptor após cinco segundos em primeiro plano.

@@ -1,0 +1,167 @@
+package io.github.alexpmr.sdrandroid
+
+import android.Manifest
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.os.Build
+import android.os.Bundle
+import android.os.SystemClock
+import android.view.View
+import android.view.WindowInsets
+import android.widget.Toast
+
+class MainActivity : Activity() {
+    private var splash: SplashView? = null
+    private var receiver: ReceiverScreen? = null
+    private var elapsed = 0L
+    private var runningSince: Long? = null
+    private var imageToSave: Bitmap? = null
+
+    private val updateSplash = object : Runnable {
+        override fun run() {
+            val view = splash ?: return
+            if (runningSince == null) {
+                runningSince = SystemClock.uptimeMillis()
+            }
+            val duration = visibleDuration()
+            if (duration >= SPLASH_DURATION) {
+                elapsed = SPLASH_DURATION
+                runningSince = null
+                splash = null
+                showReceiver()
+            } else {
+                view.setProgress(duration / SPLASH_DURATION.toFloat())
+                view.postOnAnimation(this)
+            }
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT in 30..34) {
+            @Suppress("DEPRECATION")
+            window.setDecorFitsSystemWindows(false)
+        }
+
+        elapsed = savedInstanceState?.getLong(ELAPSED_KEY) ?: 0L
+        if (elapsed >= SPLASH_DURATION) {
+            showReceiver()
+        } else {
+            val view = SplashView(this)
+            splash = view
+            view.setProgress(elapsed / SPLASH_DURATION.toFloat())
+            setContentView(view)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        splash?.postOnAnimation(updateSplash)
+    }
+
+    override fun onPause() {
+        splash?.removeCallbacks(updateSplash)
+        elapsed = visibleDuration()
+        runningSince = null
+        super.onPause()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putLong(ELAPSED_KEY, visibleDuration())
+        super.onSaveInstanceState(outState)
+    }
+
+    private fun visibleDuration(): Long {
+        val started = runningSince ?: return elapsed
+        return (elapsed + SystemClock.uptimeMillis() - started).coerceAtMost(SPLASH_DURATION)
+    }
+
+    override fun onStop() {
+        receiver?.stop()
+        receiver?.sstv?.stop()
+        super.onStop()
+    }
+
+    fun requestSstvMicrophone() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            receiver?.sstv?.startMicrophone()
+        } else {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), SSTV_MIC)
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == SSTV_MIC) {
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) receiver?.sstv?.startMicrophone()
+            else receiver?.sstv?.microphoneDenied()
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    fun selectSstvWav() {
+        startActivityForResult(
+            Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("audio/*"),
+            SSTV_OPEN
+        )
+    }
+
+    @Suppress("DEPRECATION")
+    fun saveSstvImage(image: Bitmap) {
+        imageToSave = image
+        startActivityForResult(
+            Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("image/png").putExtra(Intent.EXTRA_TITLE, "PT2VHF-SSTV-${System.currentTimeMillis()}.png"),
+            SSTV_SAVE
+        )
+    }
+
+    @Deprecated("Activity result bridge for the Android document picker")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val uri = data?.data
+        if (requestCode == SSTV_OPEN && resultCode == RESULT_OK && uri != null) receiver?.sstv?.openWav(uri)
+        if (requestCode == SSTV_SAVE) {
+            val image = imageToSave
+            imageToSave = null
+            if (resultCode == RESULT_OK && uri != null && image != null) {
+                Thread({
+                    val saved = runCatching {
+                        contentResolver.openOutputStream(uri)?.use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                    }.getOrNull() == true
+                    runOnUiThread {
+                        Toast.makeText(this, if (saved) "Imagem SSTV salva." else "Não foi possível salvar a imagem.", Toast.LENGTH_SHORT).show()
+                    }
+                }, "PT2VHF-SSTV-PNG").start()
+            }
+        }
+    }
+
+    private fun showReceiver() {
+        val screen = ReceiverScreen(this)
+        receiver = screen
+        setContentView(screen)
+    }
+
+    private companion object {
+        const val SPLASH_DURATION = 5_000L
+        const val ELAPSED_KEY = "splash.elapsed"
+        const val SSTV_MIC = 301
+        const val SSTV_OPEN = 302
+        const val SSTV_SAVE = 303
+    }
+}
+
+internal fun View.applySystemBarPadding() {
+    if (Build.VERSION.SDK_INT >= 30) {
+        setOnApplyWindowInsetsListener { view, insets ->
+            val safe = insets.getInsets(
+                WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
+            )
+            view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
+            insets
+        }
+    }
+}
