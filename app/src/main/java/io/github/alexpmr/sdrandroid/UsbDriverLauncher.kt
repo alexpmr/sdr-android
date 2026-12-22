@@ -52,6 +52,11 @@ internal class UsbDriverLauncher(
         port = state?.getInt(PORT_KEY) ?: 0
     }
 
+    /** Há um driver SDR instalado ou um dongle RTL2832U ligado ao cabo OTG. */
+    fun hasSdr(): Boolean = installedDrivers().isNotEmpty() ||
+        activity.getSystemService(UsbManager::class.java)?.deviceList?.values.orEmpty()
+            .any { it.vendorId == REALTEK && it.productId in RTL2832U }
+
     private fun installedDrivers(): List<Pair<String, ComponentName>> {
         val packages = activity.packageManager
         @Suppress("DEPRECATION")
@@ -111,6 +116,8 @@ internal class UsbDriverLauncher(
 
     companion object {
         const val REQUEST = 401
+        private const val REALTEK = 0x0bda
+        private val RTL2832U = setOf(0x2832, 0x2838)
         private const val PORT_KEY = "usb.port"
         private const val ERROR_CODE = "detailed_exception_code"
     }

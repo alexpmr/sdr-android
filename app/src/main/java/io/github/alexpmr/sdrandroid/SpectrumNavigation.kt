@@ -59,7 +59,10 @@ internal class SpectrumViewport {
 internal data class SignalHit(val frequency: Long, val levelDb: Float)
 
 internal object SpectrumScanner {
-    fun find(frame: RadioFrame, window: SpectrumWindow, mode: RadioMode): List<SignalHit> {
+    fun find(frame: RadioFrame, window: SpectrumWindow, mode: RadioMode): List<SignalHit> =
+        find(frame, window, mode.high - mode.low)
+
+    fun find(frame: RadioFrame, window: SpectrumWindow, bandwidth: Int): List<SignalHit> {
         val levels = frame.spectrum
         if (levels.size < 8) return emptyList()
         val binHz = frame.rate.toDouble() / levels.size
@@ -71,7 +74,7 @@ internal object SpectrumScanner {
         val background = levels.copyOfRange(first, last + 1).apply { sort() }
         val floorDb = background[background.size / 3]
         val threshold = maxOf(-91f, floorDb + 15f)
-        val gap = ceil(maxOf(binHz * 2, (mode.high - mode.low) * 0.32) / binHz).toInt()
+        val gap = ceil(maxOf(binHz * 2, bandwidth * 0.32) / binHz).toInt()
         val hits = mutableListOf<SignalHit>()
         var groupStart = -1
         var groupEnd = -1

@@ -40,8 +40,35 @@ internal data class RadioFrame(
     val rate: Int,
     val spectrum: FloatArray,
     val levelDb: Float,
-    val squelchOpen: Boolean
+    val squelchOpen: Boolean,
+    val scale: SpectrumScale = SpectrumScale.RF
 )
+
+/** Unidade, limites e contraste do gráfico: rádio em MHz ou áudio em Hz. */
+internal enum class SpectrumScale(
+    val unit: String,
+    val range: LongRange,
+    val floorDb: Float,
+    val spanDb: Float
+) {
+    RF("MHz", MIN_FREQUENCY..MAX_FREQUENCY, -92f, 83f),
+    AUDIO("Hz", 0L..AUDIO_RATE / 2L, -112f, 100f);
+
+    fun number(frequency: Long, places: Int): String =
+        if (this == RF) mhz(frequency, places) else String.format(Locale.forLanguageTag("pt-BR"), "%,d", frequency)
+
+    fun label(frequency: Long, places: Int = 6): String = "${number(frequency, places)} $unit"
+}
+
+internal enum class SourceKind { MICROPHONE, SIMULATOR, USB, RTL_TCP }
+
+/** Respeita a escolha salva. Sem ela, usa o servidor já configurado, o SDR do aparelho ou o microfone. */
+internal fun chooseSource(saved: SourceKind?, endpoint: Endpoint?, sdrPresent: Boolean): SourceKind = when {
+    saved != null && (saved != SourceKind.RTL_TCP || endpoint != null) -> saved
+    endpoint != null -> SourceKind.RTL_TCP
+    sdrPresent -> SourceKind.USB
+    else -> SourceKind.MICROPHONE
+}
 
 /** Centro da captura, deslocado para tirar o canal de cima do pico de DC do dongle. */
 internal fun captureCenter(frequency: Long): Long = (frequency - 15_000).coerceAtLeast(MIN_FREQUENCY)
@@ -54,6 +81,9 @@ internal fun parseFrequencyMhz(value: String): Long? = runCatching {
         .setScale(0, RoundingMode.HALF_UP)
         .longValueExact()
 }.getOrNull()?.takeIf { it in MIN_FREQUENCY..MAX_FREQUENCY }
+
+internal fun parseAudioHz(value: String): Long? =
+    value.trim().replace(".", "").toLongOrNull()?.takeIf { it in SpectrumScale.AUDIO.range }
 
 internal fun mhz(frequency: Long, places: Int = 6): String =
     String.format(Locale.forLanguageTag("pt-BR"), "%.${places}f", frequency / 1e6)

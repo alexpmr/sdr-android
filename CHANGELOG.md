@@ -1,5 +1,14 @@
 # Histórico do PT2VHF SDR Tool
 
+## 0.6.0-alpha
+
+- Nome embaixo do ícone reduzido para **SDR**.
+- Fonte **Microfone**: espectro e waterfall do áudio de 0 a 24 kHz, com nível, pico, marcador, zoom e scanner de tons. O som não é gravado nem reproduzido.
+- Microfone como fonte inicial quando não há driver SDR instalado, dongle ligado nem servidor `rtl_tcp` configurado.
+- Fonte escolhida e endereço do servidor `rtl_tcp` preservados ao fechar o app.
+- SSTV pelo microfone junto com o espectro de áudio.
+- Aviso quando o Android bloqueia o microfone e orientação quando a permissão é negada.
+
 ## 0.5.0-alpha
 
 - Fonte RTL-SDR por USB OTG, pelo app SDR driver (`iqsrc://`), com escolha entre drivers instalados e atalho para o Google Play.
