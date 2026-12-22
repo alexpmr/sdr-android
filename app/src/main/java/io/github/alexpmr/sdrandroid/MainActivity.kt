@@ -11,6 +11,7 @@ import android.os.SystemClock
 import android.view.View
 import android.view.WindowInsets
 import android.widget.Toast
+import android.window.OnBackInvokedDispatcher
 
 class MainActivity : Activity() {
     private var splash: SplashView? = null
@@ -50,6 +51,9 @@ class MainActivity : Activity() {
             @Suppress("DEPRECATION")
             window.setDecorFitsSystemWindows(false)
         }
+        if (Build.VERSION.SDK_INT >= 33) {
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, ::close)
+        }
 
         usbDriver.restore(savedInstanceState)
         elapsed = savedInstanceState?.getLong(ELAPSED_KEY) ?: 0L
@@ -62,6 +66,17 @@ class MainActivity : Activity() {
             setContentView(view)
         }
     }
+
+    /** Encerra a recepção e tira o app dos recentes. Desde o Android 12, o Voltar padrão só o minimiza. */
+    fun close() {
+        receiver?.stop()
+        receiver?.sstv?.stop()
+        finishAndRemoveTask()
+    }
+
+    @Deprecated("Até o Android 12L; depois vale o OnBackInvokedDispatcher")
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() = close()
 
     override fun onResume() {
         super.onResume()
