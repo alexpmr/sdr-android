@@ -1,0 +1,31 @@
+// Roda na JVM as partes do app que não dependem do Android, com as suítes desta pasta.
+plugins {
+    id 'org.jetbrains.kotlin.jvm'
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
+    sourceSets.test.kotlin {
+        srcDir '../app/src/main/java'
+        srcDir projectDir
+        include '*.kt'
+        for (name in ['RadioModels', 'IqSources', 'RadioDsp', 'SpectrumNavigation', 'UsbDriver', 'SstvDecoder', 'SstvWav']) {
+            include "io/github/alexpmr/sdrandroid/${name}.kt"
+        }
+    }
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+test {
+    testLogging.showStandardStreams = true
+}
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+}

@@ -44,7 +44,7 @@ jobs:
       - name: SDK
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;35.0.0" > /dev/null
       - name: Testar, compilar e assinar
-        run: ./gradlew --no-daemon testReleaseUnitTest lintRelease bundleRelease
+        run: ./gradlew --no-daemon :verification:test lintRelease bundleRelease
       - name: Conferir e nomear
         run: |
           set -euo pipefail

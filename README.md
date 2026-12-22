@@ -44,7 +44,7 @@ Para verificar SSTV separadamente, compile `verification/SstvVerification.kt` ju
 
 Para a fonte USB, compile `verification/UsbDriverVerification.kt` junto com `RadioModels.kt`, `IqSources.kt`, `RadioDsp.kt` e `UsbDriver.kt`, e execute `io.github.alexpmr.sdrandroid.UsbDriverVerificationKt`. Um driver simulado confere o pedido `iqsrc://`, a liberação do dongle, a remoção durante a captura e as mensagens de falha.
 
-Com o Android SDK instalado, `gradlew testDebugUnitTest` executa as três suítes.
+Com o Android SDK instalado, `gradlew :verification:test` executa as três suítes.
 
 O teste instrumentado `ReceiverGestureVerification` usa eventos Android de dois dedos para testar a pinça e eventos de arraste para testar a navegação lateral. Em um emulador limpo, instale os APKs de depuração e execute `scripts/test_emulator.sh`. O cenário `usb` instala um driver de teste no lugar do SDR driver e percorre a recepção pelo intent `iqsrc://`. O GitHub Actions repete esses testes a cada pull request.
 

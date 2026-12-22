@@ -1,6 +1,6 @@
 plugins {
-    id 'com.android.application' version '8.10.1'
-    id 'org.jetbrains.kotlin.android' version '2.1.20'
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
 }
 
 // Chave de upload do Play. Sem ela, o AAB de release sai sem assinatura.
@@ -32,17 +32,6 @@ android {
         buildTypes.release.signingConfig signingConfigs.upload
     }
 
-    sourceSets {
-        test.java.srcDir '../verification'
-    }
-
-    testOptions {
-        unitTests.all {
-            // As suítes informam cada cenário na saída padrão.
-            testLogging.showStandardStreams = true
-        }
-    }
-
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
@@ -53,8 +42,4 @@ kotlin {
     compilerOptions {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
     }
-}
-
-dependencies {
-    testImplementation 'junit:junit:4.13.2'
 }
