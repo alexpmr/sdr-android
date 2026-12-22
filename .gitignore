@@ -1,0 +1,13 @@
+.gradle/
+.idea/
+.kotlin/
+**/build/
+local.properties
+*.iml
+receiver-verification.jar
+sstv-verification.jar
+sstv-fixtures/
+*.keystore
+*.jks
+*.apk
+*.aab
