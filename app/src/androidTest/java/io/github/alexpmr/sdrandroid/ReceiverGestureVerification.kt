@@ -84,6 +84,7 @@ class ReceiverGestureVerification : Instrumentation() {
         }
         val deny = dialogNodes { it.viewIdResourceName?.endsWith(":id/permission_deny_button") == true }.first()
         check(deny.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        awaitDialogGone()
         awaitNode { it.text.startsWith("Sem a permissão do microfone") }
         awaitText("DESLIGADO")
         notes.add("OK | permissão negada | orientação na tela e receptor desligado")
@@ -284,6 +285,7 @@ class ReceiverGestureVerification : Instrumentation() {
     private fun clickDialog(text: String) {
         val node = dialogNodes { it.text?.toString()?.equals(text, ignoreCase = true) == true }.first()
         check(node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) { "Não foi possível selecionar $text." }
+        awaitDialogGone()
     }
 
     private fun setDialogField(index: Int, text: String) {
@@ -398,18 +400,14 @@ class ReceiverGestureVerification : Instrumentation() {
         motion(MotionEvent.ACTION_UP, floatArrayOf(end), y)
     }
 
-    private fun tap(node: Node) {
-        awaitFocus()
-        tapAt(node.bounds.centerX().toFloat(), node.bounds.centerY().toFloat())
-    }
+    private fun tap(node: Node) = tapAt(node.bounds.centerX().toFloat(), node.bounds.centerY().toFloat())
 
-    /** Um diálogo que ainda está fechando, como o da permissão, receberia o toque no lugar do app. */
-    private fun awaitFocus() {
-        val deadline = SystemClock.uptimeMillis() + 10_000
-        while (!activity.hasWindowFocus()) {
-            check(SystemClock.uptimeMillis() < deadline) { "O app não voltou ao primeiro plano." }
-            SystemClock.sleep(50)
-        }
+    /** O foco volta ao app antes de a janela do diálogo sair da tela, e ela ainda receberia o próximo toque. */
+    private fun awaitDialogGone() {
+        SystemClock.sleep(300)
+        val deadline = SystemClock.uptimeMillis() + 2_000 // Pode haver outro diálogo em seguida.
+        while (!activity.hasWindowFocus() && SystemClock.uptimeMillis() < deadline) SystemClock.sleep(50)
+        SystemClock.sleep(700)
     }
 
     private fun tapAt(x: Float, y: Float) {
