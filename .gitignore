@@ -11,3 +11,5 @@ sstv-fixtures/
 *.jks
 *.apk
 *.aab
+
+/emulator-output/

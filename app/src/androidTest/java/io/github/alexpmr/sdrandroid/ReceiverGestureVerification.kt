@@ -3,6 +3,7 @@ package io.github.alexpmr.sdrandroid
 import android.app.Activity
 import android.app.Instrumentation
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Rect
 import android.net.Uri
 import android.os.Bundle
@@ -33,10 +34,14 @@ class ReceiverGestureVerification : Instrumentation() {
     override fun onStart() {
         val results = Bundle()
         val success = runCatching {
-            val intent = Intent().setClassName(targetContext.packageName, "${targetContext.packageName}.MainActivity")
+            val intent = Intent().setClassName(targetContext.packageName, MainActivity::class.java.name)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             activity = startActivitySync(intent)
-            if (scenario == "sstv") verifySstv() else verifyReceiver()
+            when (scenario) {
+                "sstv" -> verifySstv()
+                "usb" -> verifyUsb()
+                else -> verifyReceiver()
+            }
         }
         success.exceptionOrNull()?.let { notes.add(it.stackTraceToString()) }
         results.putString("stream", "\n" + notes.joinToString("\n") + "\n")
@@ -70,6 +75,69 @@ class ReceiverGestureVerification : Instrumentation() {
         awaitNode { it.description == "Imagem recebida por SSTV" }
         notes.add("OK | rtl_tcp → receptor NFM → SSTV | quadro Robot 36 completo, 240 linhas no Android")
         tap(awaitText("Desligar"))
+    }
+
+    private fun verifyUsb() {
+        tap(awaitNode { it.text.startsWith("Simulador") })
+        clickDialog("RTL-SDR por USB (OTG)")
+        awaitText("Conecte o dongle com um cabo OTG e toque em Ligar.")
+
+        selectFrequency("145,430")
+        tap(awaitText("AM"))
+        tap(awaitText("Ligar"))
+        awaitText("RECEBENDO")
+        val range = awaitRange()
+        check(abs(range.center - 145_415_000) <= 1_000 && abs(range.width - 960_000) <= 2_000)
+        val level = awaitLevel { it > -20 }
+        notes.add("OK | iqsrc:// → RESULT_OK → receptor | 960 kS/s, sinal AM em $level dBFS")
+        SystemClock.sleep(3_000) // Preenche o waterfall para a captura de tela.
+        screenshot("usb")
+
+        selectFrequency("14,250")
+        awaitRange { abs(it.center - 14_235_000) <= 1_000 }
+        awaitLevel { it < -40 }
+        selectFrequency("145,430")
+        awaitLevel { it > -20 }
+        notes.add("OK | ressintonia pelo driver | 145,430 → 14,250 → 145,430 MHz com o nível esperado em cada uma")
+
+        tap(awaitText("Desligar"))
+        awaitText("DESLIGADO")
+        SystemClock.sleep(600)
+        tap(awaitText("Ligar"))
+        awaitText("RECEBENDO")
+        awaitLevel { it > -20 }
+        tap(awaitText("Desligar"))
+        awaitText("DESLIGADO")
+        notes.add("OK | desligar e ligar | driver recebeu o comando de saída e liberou o dongle")
+
+        selectFrequency("446,000")
+        tap(awaitText("Ligar"))
+        awaitNode { it.text.startsWith("Nenhum dongle RTL-SDR encontrado.") }
+        awaitText("DESLIGADO")
+        notes.add("OK | sem dongle | orientação sobre OTG em português e receptor desligado")
+    }
+
+    private fun selectFrequency(mhz: String) {
+        tap(awaitFrequency())
+        setDialogField(0, mhz)
+        clickDialog("Sintonizar")
+        awaitFrequency { it == (mhz.replace(',', '.').toDouble() * 1e6).toLong() }
+    }
+
+    private fun awaitLevel(predicate: (Int) -> Boolean): Int {
+        var level = 0
+        awaitNode {
+            val value = Regex("Nível RF  ·  (-?[0-9]+) dBFS").find(it.text)?.groupValues?.get(1)?.toInt()
+            if (value != null) level = value
+            value != null && predicate(value)
+        }
+        return level
+    }
+
+    private fun screenshot(name: String) {
+        val file = File(targetContext.getExternalFilesDir(null), "$name.png")
+        val image = checkNotNull(uiAutomation.takeScreenshot())
+        file.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
     private fun findPanel(view: View): SstvPanel? {
@@ -131,6 +199,8 @@ class ReceiverGestureVerification : Instrumentation() {
         awaitRange { abs(it.width - full.width) <= 2_000 }
         notes.add("OK | restauração do zoom | visão completa da captura")
 
+        SystemClock.sleep(4_000)
+        screenshot("simulador")
         tap(awaitText("Scanner"))
         awaitNode { it.text.contains("sina") && it.text.endsWith("nesta janela") }
         val primary = awaitNode {
@@ -141,6 +211,7 @@ class ReceiverGestureVerification : Instrumentation() {
             it.text.contains("MHz") && it.text.contains("dBFS") &&
                 abs(parseFrequency(it.text) - 145_304_000) <= 2_000
         }
+        screenshot("scanner")
         notes.add("OK | scanner | ${primary.text} e ${secondary.text}")
 
         val target = (145_425_000.0 - full.low) / full.width

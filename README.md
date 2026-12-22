@@ -2,18 +2,19 @@
 
 Receptor SDR Android em versão alfa. A abertura apresenta a identidade PT2VHF com espectro e waterfall por cinco segundos em primeiro plano.
 
-A versão em desenvolvimento é **0.4.0-alpha**. Consulte o [histórico de versões](CHANGELOG.md), o [plano de trabalho](docs/plano-de-trabalho.md) e os relatórios de teste [do receptor](docs/testes-0.2.0.md), [dos gestos e do scanner](docs/testes-0.3.0.md) e [do SSTV](docs/testes-0.4.0-sstv.md).
+A versão em desenvolvimento é **0.5.0-alpha**. Consulte o [histórico de versões](CHANGELOG.md), o [plano de trabalho](docs/plano-de-trabalho.md) e os relatórios de teste [do receptor](docs/testes-0.2.0.md), [dos gestos e do scanner](docs/testes-0.3.0.md), [do SSTV](docs/testes-0.4.0-sstv.md) e [do RTL-SDR por USB](docs/testes-0.5.0-usb.md).
 
 ## Recepção
 
 - **Simulador** funciona sem rede nem hardware. Toque em **Ligar** e escolha um sinal na lista de demonstração para comparar NFM, WFM mono, AM, USB, LSB e CW.
+- **RTL-SDR por USB (OTG)** usa o app gratuito [SDR driver](https://play.google.com/store/apps/details?id=marto.rtl_tcp_andro), da Signalware. Conecte o dongle com um cabo OTG, escolha a fonte, toque em **Ligar** e autorize o acesso USB. Se o driver não estiver instalado, o app abre a página dele. Ao desligar, o dongle é liberado para outros apps.
 - **rtl_tcp** conecta ao endereço e à porta definidos no seletor **Fonte IQ**. Selecione o servidor, volte ao painel e toque em **Ligar**. Use um servidor em rede confiável. A faixa sintonizável depende do dongle e do driver do servidor.
 - Ajuste a frequência pelos botões, pela entrada em MHz ou tocando no espectro. O gráfico mostra os limites da captura, o canal demodulado e o histórico do waterfall.
 - A pinça amplia o espectro e o waterfall juntos. Com zoom, arraste na horizontal para percorrer a faixa de IQ recebida. **Zoom** restaura a visão completa.
 - **Scanner** atualiza os sinais encontrados na janela visível. Toque em um resultado para sintonizá-lo. **Auto sintonia** seleciona uma portadora perto do VFO ou o sinal mais forte da janela. O ajuste fino de USB e LSB é feito pelo VFO.
 - O nível do canal é relativo em dBFS. **SQL** regula o squelch. A recepção é encerrada ao sair da tela do app e pode ser ligada novamente.
 
-O RTL-SDR por USB OTG, a importação de WAV IQ e as memórias fazem parte dos próximos marcos.
+A importação de WAV IQ e as memórias fazem parte dos próximos marcos.
 
 ## Recepção SSTV
 
@@ -41,6 +42,14 @@ Para a rodada estendida, execute `java -jar receiver-verification.jar --extended
 
 Para verificar SSTV separadamente, compile `verification/SstvVerification.kt` junto com `RadioModels.kt`, `RadioDsp.kt`, `SstvDecoder.kt` e `SstvWav.kt`, e execute o ponto de entrada `io.github.alexpmr.sdrandroid.SstvVerificationKt`. A suíte gera sinais para os sete modos e verifica cabeçalho, imagem parcial, leitura de WAV e decodificação a partir de IQ demodulado em NFM.
 
-O teste instrumentado `ReceiverGestureVerification` usa eventos Android de dois dedos para testar a pinça e eventos de arraste para testar a navegação lateral. Em um emulador limpo, instale os APKs de depuração e execute `adb shell am instrument -w io.github.alexpmr.sdrandroid.test/io.github.alexpmr.sdrandroid.ReceiverGestureVerification`.
+Para a fonte USB, compile `verification/UsbDriverVerification.kt` junto com `RadioModels.kt`, `IqSources.kt`, `RadioDsp.kt` e `UsbDriver.kt`, e execute `io.github.alexpmr.sdrandroid.UsbDriverVerificationKt`. Um driver simulado confere o pedido `iqsrc://`, a liberação do dongle, a remoção durante a captura e as mensagens de falha.
+
+Com o Android SDK instalado, `gradlew :verification:test` executa as três suítes.
+
+O teste instrumentado `ReceiverGestureVerification` usa eventos Android de dois dedos para testar a pinça e eventos de arraste para testar a navegação lateral. Em um emulador limpo, instale os APKs de depuração e execute `scripts/test_emulator.sh`. O cenário `usb` instala um driver de teste no lugar do SDR driver e percorre a recepção pelo intent `iqsrc://`. O GitHub Actions repete esses testes a cada pull request.
+
+## Google Play
+
+O AAB, a ficha da loja e o passo a passo do envio estão em [docs/GOOGLE_PLAY.md](docs/GOOGLE_PLAY.md). A [política de privacidade](docs/privacidade.md) também abre pelo app.
 
 O repositório [alexpmr/sdr-android](https://github.com/alexpmr/sdr-android) reúne código, documentação, testes e histórico. As atualizações do projeto são registradas em commits Git.

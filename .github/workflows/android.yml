@@ -1,0 +1,129 @@
+name: Android
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Testes, lint, APK e AAB
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - name: SDK
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;35.0.0" > /dev/null
+      - name: Suítes de verificação
+        run: ./gradlew --no-daemon :verification:test
+      - name: Lint, APK de depuração e AAB
+        run: ./gradlew --no-daemon lintDebug lintRelease assembleDebug bundleRelease
+      - name: Conferir o AAB
+        run: scripts/check_bundle.sh app/build/outputs/bundle/release/app-release.aab
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdr-tool-android-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdr-tool-android-aab-sem-assinatura
+          path: app/build/outputs/bundle/release/app-release.aab
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: relatorios
+          path: app/build/reports
+
+  emulator:
+    name: Emulador (API ${{ matrix.api }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { api: 28, target: default }
+          - { api: 35, target: google_apis }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - name: Habilitar KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: SDK
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;35.0.0" > /dev/null
+      - name: Compilar
+        run: ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest
+      - name: Testes instrumentados
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.target }}
+          arch: x86_64
+          profile: pixel
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: scripts/test_emulator.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: emulador-api-${{ matrix.api }}
+          path: emulator-output/
+          retention-days: 14
+
+  draft:
+    name: Rascunho de release para testes
+    # Só para branches deste repositório. O rascunho é visível apenas a quem pode editar o projeto.
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: [build, emulator]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Atualizar o rascunho
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(sed -n "s/.*versionName '\(.*\)'/\1/p" app/build.gradle)
+          mkdir dist
+          cp artifacts/sdr-tool-android-debug-apk/app-debug.apk "dist/PT2VHF-SDR-Tool-$version-debug.apk"
+          cp artifacts/sdr-tool-android-aab-sem-assinatura/app-release.aab "dist/PT2VHF-SDR-Tool-$version-sem-assinatura.aab"
+          for image in artifacts/emulador-api-*/*.png; do
+            cp "$image" "dist/$(basename "$(dirname "$image")")-$(basename "$image")"
+          done
+          (cd dist && sha256sum ./* > SHA256SUMS.txt)
+          tag="v$version"
+          if ! gh release view "$tag" > /dev/null 2>&1; then
+            gh release create "$tag" --draft --prerelease --title "PT2VHF SDR Tool Android $version (testes)" \
+              --notes "Pacotes de teste gerados pelo CI. Não publicar."
+          fi
+          if [ "$(gh release view "$tag" --json isDraft --jq .isDraft)" != true ]; then
+            echo "A versão $version já foi publicada; aumente versionName."; exit 0
+          fi
+          gh release upload "$tag" dist/* --clobber

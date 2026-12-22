@@ -15,24 +15,39 @@ import kotlin.math.sin
 
 internal interface IqSource : Closeable {
     val rate: Int
+    /** Blocos de 20 ms a descartar após trocar o centro, ainda com IQ da frequência anterior. */
+    val settleBlocks: Int get() = 0
+    /** Folga de áudio que cobre o intervalo entre as entregas de IQ. */
+    val audioBufferMs: Int get() = 84
     fun open(center: Long)
     fun tune(center: Long)
     fun read(i: FloatArray, q: FloatArray)
+    /** Mensagem própria da fonte para uma falha, ou nulo para usar a mensagem geral. */
+    fun explain(error: Exception): String? = null
 }
 
-internal class RtlTcpSource(private val endpoint: Endpoint) : IqSource {
+internal open class RtlTcpSource(private val endpoint: Endpoint) : IqSource {
     override val rate = 960_000
+    override val settleBlocks = 3
     private val socket = Socket()
     private lateinit var input: DataInputStream
     private lateinit var output: DataOutputStream
     private var bytes = ByteArray(0)
 
     override fun open(center: Long) {
+        connect()
+        start(center)
+    }
+
+    protected fun connect() {
         socket.connect(InetSocketAddress(endpoint.host, endpoint.port), 4_000)
         socket.soTimeout = 2_500
         socket.tcpNoDelay = true
         input = DataInputStream(BufferedInputStream(socket.getInputStream(), 64 * 1024))
         output = DataOutputStream(socket.getOutputStream())
+    }
+
+    protected fun start(center: Long) {
         if (input.readInt() != 0x52544c30) throw IOException("O servidor não enviou o cabeçalho RTL0.")
         input.readInt() // Tipo de sintonizador.
         input.readInt() // Quantidade de níveis de ganho.
@@ -45,7 +60,11 @@ internal class RtlTcpSource(private val endpoint: Endpoint) : IqSource {
         command(0x01, center.toInt())
     }
 
-    private fun command(id: Int, value: Int) {
+    protected open fun supports(command: Int) = true
+
+    @Synchronized
+    protected fun command(id: Int, value: Int) {
+        if (!supports(id)) return
         output.writeByte(id)
         output.writeInt(value)
         output.flush()
@@ -60,9 +79,9 @@ internal class RtlTcpSource(private val endpoint: Endpoint) : IqSource {
         }
     }
 
-    override fun close() {
-        socket.close()
-    }
+    override fun close() = closeSocket()
+
+    protected fun closeSocket() = socket.close()
 }
 
 internal class SimulatorSource(private val pace: Boolean = true) : IqSource {

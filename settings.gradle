@@ -16,3 +16,4 @@ dependencyResolutionManagement {
 
 rootProject.name = 'PT2VHF-SDR-Tool'
 include ':app'
+include ':verification'

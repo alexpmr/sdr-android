@@ -18,6 +18,12 @@ class MainActivity : Activity() {
     private var elapsed = 0L
     private var runningSince: Long? = null
     private var imageToSave: Bitmap? = null
+    private var driverResult: (() -> Unit)? = null
+    private val usbDriver = UsbDriverLauncher(
+        this,
+        onOpened = { session -> receiver?.usbOpened(session) ?: UsbDriverSource(session).close() },
+        onFailed = { reason -> receiver?.usbFailed(reason) }
+    )
 
     private val updateSplash = object : Runnable {
         override fun run() {
@@ -45,6 +51,7 @@ class MainActivity : Activity() {
             window.setDecorFitsSystemWindows(false)
         }
 
+        usbDriver.restore(savedInstanceState)
         elapsed = savedInstanceState?.getLong(ELAPSED_KEY) ?: 0L
         if (elapsed >= SPLASH_DURATION) {
             showReceiver()
@@ -59,7 +66,12 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         splash?.postOnAnimation(updateSplash)
+        // O Android 15 só concede o foco de áudio ao app que já está em primeiro plano.
+        driverResult?.invoke()
+        driverResult = null
     }
+
+    internal fun requestUsb(center: Long) = usbDriver.request(center)
 
     override fun onPause() {
         splash?.removeCallbacks(updateSplash)
@@ -70,6 +82,7 @@ class MainActivity : Activity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putLong(ELAPSED_KEY, visibleDuration())
+        usbDriver.save(outState)
         super.onSaveInstanceState(outState)
     }
 
@@ -121,6 +134,10 @@ class MainActivity : Activity() {
     @Deprecated("Activity result bridge for the Android document picker")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == UsbDriverLauncher.REQUEST) {
+            driverResult = { usbDriver.handleResult(resultCode, data) }
+            return
+        }
         val uri = data?.data
         if (requestCode == SSTV_OPEN && resultCode == RESULT_OK && uri != null) receiver?.sstv?.openWav(uri)
         if (requestCode == SSTV_SAVE) {
