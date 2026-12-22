@@ -50,7 +50,9 @@ internal class SpectrumView(
     private var nextRow = waterfall.height - 1
     private var firstRow = 0
     private var frame: RadioFrame? = null
-    private var tuning = Tuning()
+    private var marker = 0L
+    private var channel = 0..0
+    private var step = 1L
     private var tapX: Float? = null
 
     init {
@@ -59,8 +61,11 @@ internal class SpectrumView(
         isClickable = true
     }
 
-    fun setTuning(value: Tuning) {
-        tuning = value
+    /** Posição do marcador, largura do canal em torno dele e passo do toque. */
+    fun setMarker(frequency: Long, channel: IntRange, step: Long) {
+        marker = frequency
+        this.channel = channel
+        this.step = step
         invalidate()
     }
 
@@ -78,8 +83,8 @@ internal class SpectrumView(
 
     fun visibleWindow(): SpectrumWindow? = frame?.let { viewport.window }
 
-    fun signals(mode: RadioMode): List<SignalHit> =
-        frame?.let { SpectrumScanner.find(it, viewport.window, mode) }.orEmpty()
+    fun signals(bandwidth: Int): List<SignalHit> =
+        frame?.let { SpectrumScanner.find(it, viewport.window, bandwidth) }.orEmpty()
 
     private fun navigated() {
         describeWindow()
@@ -90,7 +95,7 @@ internal class SpectrumView(
     private fun describeWindow() {
         val range = frame?.let {
             val window = viewport.window
-            " Faixa visível de ${mhz(window.low.roundToLong(), 3)} a ${mhz(window.high.roundToLong(), 3)} MHz."
+            " Faixa visível de ${it.scale.number(window.low.roundToLong(), 3)} a ${it.scale.label(window.high.roundToLong(), 3)}."
         }.orEmpty()
         contentDescription = "Espectro e waterfall. Toque para sintonizar, use a pinça para aproximar e arraste para os lados.$range"
     }
@@ -114,7 +119,7 @@ internal class SpectrumView(
             val start = index * window
             var maximum = -120f
             for (bin in start until start + window) maximum = maxOf(maximum, value.spectrum[bin])
-            val intensity = ((maximum + 85f) / 74f * 255).roundToInt().coerceIn(0, 255)
+            val intensity = ((maximum - value.scale.floorDb - 7f) / (value.scale.spanDb - 9f) * 255).roundToInt().coerceIn(0, 255)
             row[index] = palette[intensity]
         }
         waterfall.setPixels(row, 0, row.size, 0, nextRow, row.size, 1)
@@ -150,14 +155,14 @@ internal class SpectrumView(
             paint.color = SPLASH_MUTED
             paint.textAlign = Paint.Align.CENTER
             paint.textSize = context.dp(13).toFloat()
-            canvas.drawText("Aguardando amostras IQ", graph.centerX(), graph.centerY(), paint)
+            canvas.drawText("Aguardando sinal", graph.centerX(), graph.centerY(), paint)
             return
         }
 
         drawWaterfall(canvas, waterfallTop, waterfallBottom.toFloat())
         val window = viewport.window
-        val channelLeft = xFor(window, tuning.frequency + tuning.mode.low)
-        val channelRight = xFor(window, tuning.frequency + tuning.mode.high)
+        val channelLeft = xFor(window, marker + channel.first)
+        val channelRight = xFor(window, marker + channel.last)
         paint.color = 0x264ACEEF
         canvas.drawRect(
             channelLeft.coerceIn(graph.left, graph.right), graph.top,
@@ -172,7 +177,7 @@ internal class SpectrumView(
         for (index in first..last) {
             val hz = captureStart + index.toDouble() * current.rate / size
             val x = graph.left + graph.width() * ((hz - window.low) / window.width).toFloat()
-            val normalized = ((current.spectrum[index] + 92f) / 83f).coerceIn(0f, 1f)
+            val normalized = ((current.spectrum[index] - current.scale.floorDb) / current.scale.spanDb).coerceIn(0f, 1f)
             val y = graph.bottom - graph.height() * normalized
             if (index == first) path.moveTo(x, y) else path.lineTo(x, y)
         }
@@ -185,11 +190,11 @@ internal class SpectrumView(
         canvas.restore()
         paint.style = Paint.Style.FILL
 
-        val marker = xFor(window, tuning.frequency)
-        if (marker in graph.left..graph.right) {
+        val position = xFor(window, marker)
+        if (position in graph.left..graph.right) {
             paint.color = 0xFFFFA750.toInt()
-            canvas.drawLine(marker, graph.top, marker, graph.bottom, paint)
-            canvas.drawLine(marker, waterfallTop, marker, waterfallBottom.toFloat(), paint)
+            canvas.drawLine(position, graph.top, position, graph.bottom, paint)
+            canvas.drawLine(position, waterfallTop, position, waterfallBottom.toFloat(), paint)
         }
 
         paint.typeface = Typeface.MONOSPACE
@@ -197,11 +202,11 @@ internal class SpectrumView(
         paint.color = SPLASH_MUTED
         paint.textAlign = Paint.Align.LEFT
         val baseline = split + axisHeight * 0.65f
-        canvas.drawText(mhz(window.low.roundToLong(), 3), graph.left, baseline, paint)
+        canvas.drawText(current.scale.number(window.low.roundToLong(), 3), graph.left, baseline, paint)
         paint.textAlign = Paint.Align.CENTER
-        canvas.drawText("${mhz(window.center.roundToLong(), 3)} MHz", graph.centerX(), baseline, paint)
+        canvas.drawText(current.scale.label(window.center.roundToLong(), 3), graph.centerX(), baseline, paint)
         paint.textAlign = Paint.Align.RIGHT
-        canvas.drawText(mhz(window.high.roundToLong(), 3), graph.right, baseline, paint)
+        canvas.drawText(current.scale.number(window.high.roundToLong(), 3), graph.right, baseline, paint)
     }
 
     private fun drawWaterfall(canvas: Canvas, top: Float, bottom: Float) {
@@ -263,13 +268,12 @@ internal class SpectrumView(
 
     override fun performClick(): Boolean {
         super.performClick()
-        if (frame == null) return false
+        val scale = frame?.scale ?: return false
         val x = tapX ?: return false
         tapX = null
         if (graph.width() <= 0f || x !in graph.left..graph.right) return false
         val raw = viewport.window.frequencyAt(((x - graph.left) / graph.width()).toDouble())
-        val step = tuning.mode.step
-        onTune(((raw / step).roundToLong() * step).coerceIn(MIN_FREQUENCY, MAX_FREQUENCY))
+        onTune(((raw / step).roundToLong() * step).coerceIn(scale.range))
         return true
     }
 

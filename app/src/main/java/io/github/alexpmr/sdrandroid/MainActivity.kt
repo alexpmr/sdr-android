@@ -69,7 +69,10 @@ class MainActivity : Activity() {
         // O Android 15 só concede o foco de áudio ao app que já está em primeiro plano.
         driverResult?.invoke()
         driverResult = null
+        receiver?.refreshDefaultSource()
     }
+
+    internal fun hasSdr() = usbDriver.hasSdr()
 
     internal fun requestUsb(center: Long) = usbDriver.request(center)
 
@@ -97,20 +100,29 @@ class MainActivity : Activity() {
         super.onStop()
     }
 
-    fun requestSstvMicrophone() {
+    fun requestSstvMicrophone() = requestMicrophone(SSTV_MIC)
+
+    fun requestSourceMicrophone() = requestMicrophone(SOURCE_MIC)
+
+    private fun requestMicrophone(request: Int) {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-            receiver?.sstv?.startMicrophone()
+            microphoneAnswered(request, true)
         } else {
-            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), SSTV_MIC)
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), request)
+        }
+    }
+
+    private fun microphoneAnswered(request: Int, granted: Boolean) {
+        val screen = receiver ?: return
+        when (request) {
+            SSTV_MIC -> if (granted) screen.sstv.startMicrophone() else screen.sstv.microphoneDenied()
+            SOURCE_MIC -> if (granted) screen.analyzeMicrophone() else screen.microphoneDenied()
         }
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == SSTV_MIC) {
-            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) receiver?.sstv?.startMicrophone()
-            else receiver?.sstv?.microphoneDenied()
-        }
+        microphoneAnswered(requestCode, grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED)
     }
 
     @Suppress("DEPRECATION")
@@ -168,6 +180,7 @@ class MainActivity : Activity() {
         const val SSTV_MIC = 301
         const val SSTV_OPEN = 302
         const val SSTV_SAVE = 303
+        const val SOURCE_MIC = 304
     }
 }
 

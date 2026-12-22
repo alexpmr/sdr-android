@@ -2,13 +2,14 @@
 
 Receptor SDR Android em versão alfa. A abertura apresenta a identidade PT2VHF com espectro e waterfall por cinco segundos em primeiro plano.
 
-A versão em desenvolvimento é **0.5.0-alpha**. Consulte o [histórico de versões](CHANGELOG.md), o [plano de trabalho](docs/plano-de-trabalho.md) e os relatórios de teste [do receptor](docs/testes-0.2.0.md), [dos gestos e do scanner](docs/testes-0.3.0.md), [do SSTV](docs/testes-0.4.0-sstv.md) e [do RTL-SDR por USB](docs/testes-0.5.0-usb.md).
+A versão em desenvolvimento é **0.6.0-alpha**. Consulte o [histórico de versões](CHANGELOG.md), o [plano de trabalho](docs/plano-de-trabalho.md) e os relatórios de teste [do receptor](docs/testes-0.2.0.md), [dos gestos e do scanner](docs/testes-0.3.0.md), [do SSTV](docs/testes-0.4.0-sstv.md), [do RTL-SDR por USB](docs/testes-0.5.0-usb.md) e [da análise de áudio](docs/testes-0.6.0-audio.md).
 
 ## Recepção
 
+- **Microfone** mostra o espectro e o waterfall do som captado, de 0 a 24 kHz, com nível, tom mais forte e scanner de tons. Serve para analisar o áudio de um rádio próximo ou de uma entrada reconhecida pelo Android. É a fonte inicial quando o aparelho não tem SDR nem servidor `rtl_tcp` configurado. O som não é gravado nem reproduzido. O toque no gráfico posiciona um marcador e **Ir ao pico** o leva ao tom mais forte.
 - **Simulador** funciona sem rede nem hardware. Toque em **Ligar** e escolha um sinal na lista de demonstração para comparar NFM, WFM mono, AM, USB, LSB e CW.
 - **RTL-SDR por USB (OTG)** usa o app gratuito [SDR driver](https://play.google.com/store/apps/details?id=marto.rtl_tcp_andro), da Signalware. Conecte o dongle com um cabo OTG, escolha a fonte, toque em **Ligar** e autorize o acesso USB. Se o driver não estiver instalado, o app abre a página dele. Ao desligar, o dongle é liberado para outros apps.
-- **rtl_tcp** conecta ao endereço e à porta definidos no seletor **Fonte IQ**. Selecione o servidor, volte ao painel e toque em **Ligar**. Use um servidor em rede confiável. A faixa sintonizável depende do dongle e do driver do servidor.
+- **rtl_tcp** conecta ao endereço e à porta definidos no seletor de fonte. Selecione o servidor, volte ao painel e toque em **Ligar**. Use um servidor em rede confiável. A faixa sintonizável depende do dongle e do driver do servidor.
 - Ajuste a frequência pelos botões, pela entrada em MHz ou tocando no espectro. O gráfico mostra os limites da captura, o canal demodulado e o histórico do waterfall.
 - A pinça amplia o espectro e o waterfall juntos. Com zoom, arraste na horizontal para percorrer a faixa de IQ recebida. **Zoom** restaura a visão completa.
 - **Scanner** atualiza os sinais encontrados na janela visível. Toque em um resultado para sintonizá-lo. **Auto sintonia** seleciona uma portadora perto do VFO ou o sinal mais forte da janela. O ajuste fino de USB e LSB é feito pelo VFO.
@@ -20,7 +21,7 @@ A importação de WAV IQ e as memórias fazem parte dos próximos marcos.
 
 Abra **SSTV RX** no painel. Use **Áudio SDR** para decodificar o áudio demodulado da fonte selecionada no receptor. A decodificação recebe o PCM antes do volume e do squelch. **Microfone** captura o áudio do ambiente ou de uma entrada de áudio reconhecida pelo Android. **Abrir WAV** aceita áudio PCM de 16 bits, mono ou estéreo, de 8 a 96 kHz. A imagem aparece progressivamente e pode ser exportada com **Salvar PNG**.
 
-Os modos implementados são Robot 36, Robot 72, Martin M1, Martin M2, Scottie S1, Scottie S2 e PD120. O receptor usa o cabeçalho VIS e verifica a paridade antes de começar o quadro. [Temporização dos modos SSTV](https://www.classicsstv.com/downloads/daytonpaper.pdf)
+Os modos implementados são Robot 36, Robot 72, Martin M1, Martin M2, Scottie S1, Scottie S2 e PD120. Com a fonte Microfone ligada, o SSTV usa a mesma captura do espectro. O receptor usa o cabeçalho VIS e verifica a paridade antes de começar o quadro. [Temporização dos modos SSTV](https://www.classicsstv.com/downloads/daytonpaper.pdf)
 
 ## Build
 
@@ -44,9 +45,11 @@ Para verificar SSTV separadamente, compile `verification/SstvVerification.kt` ju
 
 Para a fonte USB, compile `verification/UsbDriverVerification.kt` junto com `RadioModels.kt`, `IqSources.kt`, `RadioDsp.kt` e `UsbDriver.kt`, e execute `io.github.alexpmr.sdrandroid.UsbDriverVerificationKt`. Um driver simulado confere o pedido `iqsrc://`, a liberação do dongle, a remoção durante a captura e as mensagens de falha.
 
-Com o Android SDK instalado, `gradlew :verification:test` executa as três suítes.
+Para a análise de áudio, compile `verification/AudioVerification.kt` junto com `RadioModels.kt`, `RadioDsp.kt`, `SpectrumNavigation.kt` e `AudioAnalysis.kt`, e execute `io.github.alexpmr.sdrandroid.AudioVerificationKt`.
 
-O teste instrumentado `ReceiverGestureVerification` usa eventos Android de dois dedos para testar a pinça e eventos de arraste para testar a navegação lateral. Em um emulador limpo, instale os APKs de depuração e execute `scripts/test_emulator.sh`. O cenário `usb` instala um driver de teste no lugar do SDR driver e percorre a recepção pelo intent `iqsrc://`. O GitHub Actions repete esses testes a cada pull request.
+Com o Android SDK instalado, `gradlew :verification:test` executa as quatro suítes.
+
+O teste instrumentado `ReceiverGestureVerification` usa eventos Android de dois dedos para testar a pinça e eventos de arraste para testar a navegação lateral. Em um emulador limpo, instale os APKs de depuração e execute `scripts/test_emulator.sh`. O cenário `usb` instala um driver de teste no lugar do SDR driver e percorre a recepção pelo intent `iqsrc://`. O cenário `mic` desativa esse driver, confere o microfone como fonte inicial e percorre a permissão, o espectro de áudio e o SSTV. O GitHub Actions repete esses testes a cada pull request.
 
 ## Google Play
 

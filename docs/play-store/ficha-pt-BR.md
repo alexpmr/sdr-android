@@ -10,12 +10,13 @@ Receptor SDR com espectro e waterfall para RTL-SDR por USB OTG ou rtl_tcp.
 
 ## Descrição completa (máximo de 4000 caracteres)
 
-O PT2VHF SDR Tool transforma o celular em um receptor de rádio definido por software. Conecte um dongle RTL-SDR com um cabo USB OTG, use um servidor rtl_tcp da sua rede ou experimente o simulador, que funciona sem nenhum equipamento.
+O PT2VHF SDR Tool transforma o celular em um receptor de rádio definido por software. Conecte um dongle RTL-SDR com um cabo USB OTG, use um servidor rtl_tcp da sua rede analise o som captado pelo microfone ou experimente o simulador. Os dois últimos funcionam sem nenhum equipamento.
 
 • Espectro e waterfall ao vivo, com zoom por pinça e arraste lateral.
 • Modos NFM, WFM, AM, USB, LSB e CW.
 • Sintonia por toque no gráfico, por botões ou digitando a frequência em MHz.
 • Scanner dos sinais da janela visível e sintonia automática.
+• Análise de áudio pelo microfone, de 0 a 24 kHz, com o tom mais forte em Hz.
 • Squelch ajustável e nível do sinal em dBFS.
 • Recepção de imagens SSTV pelo SDR, pelo microfone ou por arquivo WAV: Robot 36 e 72, Martin M1 e M2, Scottie S1 e S2 e PD120.
 • Sem anúncios, sem cadastro e sem coleta de dados.
@@ -28,9 +29,10 @@ Esta é uma versão de testes. A faixa de frequências depende do dongle, e o co
 
 O aplicativo apenas recebe. Respeite a legislação do seu país sobre a escuta de radiocomunicações.
 
-## Notas da versão 0.5.0-alpha (máximo de 500 caracteres)
+## Notas da versão 0.6.0-alpha (máximo de 500 caracteres)
 
-• Recepção com RTL-SDR no cabo USB OTG, pelo app SDR driver.
-• Orientações em português quando o dongle não é encontrado, está em uso ou fica sem energia.
-• Áudio sem perda da folga ao trocar de frequência.
-• Novo ícone adaptável.
+• Nova fonte Microfone: espectro e waterfall do áudio de 0 a 24 kHz, com pico em Hz e scanner de tons. É a fonte inicial quando não há SDR nem rtl_tcp configurado.
+• O áudio do microfone não é gravado nem reproduzido.
+• SSTV pelo microfone junto com o espectro.
+• O app lembra a fonte e o servidor rtl_tcp.
+• O nome embaixo do ícone agora é SDR.

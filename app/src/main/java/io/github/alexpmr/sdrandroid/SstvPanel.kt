@@ -3,9 +3,6 @@ package io.github.alexpmr.sdrandroid
 import android.graphics.Bitmap
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.media.AudioFormat
-import android.media.AudioRecord
-import android.media.MediaRecorder
 import android.net.Uri
 import android.os.SystemClock
 import android.view.Gravity
@@ -18,6 +15,7 @@ import java.util.concurrent.atomic.AtomicReference
 internal class SstvPanel(
     private val activity: MainActivity,
     private val isRadioOn: () -> Boolean,
+    private val isMicrophoneOn: () -> Boolean,
     private val stopRadio: () -> Unit
 ) : LinearLayout(activity) {
     @Volatile private var session: Session? = null
@@ -48,37 +46,28 @@ internal class SstvPanel(
     }
 
     fun startMicrophone() {
+        if (isMicrophoneOn()) {
+            // A análise de áudio já usa o microfone e repassa as mesmas amostras.
+            beginSdr()
+            return
+        }
         stopRadio()
         val job = begin(Input.MIC, "Microfone · iniciando captura…")
         runInput(job) {
-            val recorder = createRecorder()
-            try {
-                val decoder = decoder(job, recorder.sampleRate)
-                val samples = FloatArray(recorder.sampleRate / 25)
-                val pcm = ShortArray(samples.size)
+            MicrophoneInput().use { input ->
+                val decoder = decoder(job, input.rate)
+                val samples = FloatArray(input.rate / 25)
                 var receivedAudio = false
-                recorder.startRecording()
-                check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "O microfone não iniciou." }
                 while (session === job) {
-                    val count = recorder.read(pcm, 0, pcm.size, AudioRecord.READ_NON_BLOCKING)
-                    when {
-                        count < 0 -> throw IOException("O Android interrompeu a captura do microfone ($count).")
-                        count == 0 -> Thread.sleep(8)
-                        else -> {
-                            if (!receivedAudio) {
-                                receivedAudio = true
-                                post { if (session === job) status.text = "Microfone · aguardando VIS…" }
-                            }
-                            for (i in 0 until count) samples[i] = pcm[i] / 32768f
-                            decoder.accept(samples, count)
-                        }
+                    val count = input.read(samples)
+                    if (!receivedAudio) {
+                        receivedAudio = true
+                        post { if (session === job) status.text = "Microfone · aguardando VIS…" }
                     }
+                    decoder.accept(samples, count)
                 }
-                null
-            } finally {
-                runCatching { recorder.stop() }
-                recorder.release()
             }
+            null
         }
     }
 
@@ -114,14 +103,14 @@ internal class SstvPanel(
         if (session?.input != Input.SDR) status.text = "O Android não autorizou o microfone."
     }
 
-    fun acceptRadio(samples: FloatArray, count: Int, frequency: Long, mode: RadioMode) {
+    fun acceptRadio(samples: FloatArray, count: Int, frequency: Long, mode: RadioMode, rate: Int = AUDIO_RATE) {
         val job = session?.takeIf { it.input == Input.SDR } ?: return
         if (job.radioDecoder == null || job.frequency != frequency || job.radioMode != mode) {
-            job.radioDecoder = decoder(job, AUDIO_RATE)
+            job.radioDecoder = decoder(job, rate)
             job.frequency = frequency
             job.radioMode = mode
             post {
-                if (session === job) status.text = "Áudio SDR · aguardando VIS…"
+                if (session === job) status.text = "${job.label} · aguardando VIS…"
             }
         }
         job.radioDecoder?.accept(samples, count)
@@ -129,7 +118,7 @@ internal class SstvPanel(
 
     fun radioStopped() {
         if (session?.input == Input.SDR) {
-            stop("Recepção SDR encerrada.")
+            stop("${session?.label} · recepção encerrada.")
         }
     }
 
@@ -142,15 +131,21 @@ internal class SstvPanel(
     }
 
     private fun beginSdr() {
-        begin(Input.SDR, if (isRadioOn()) "Áudio SDR · aguardando VIS…" else "Áudio SDR · ligue o receptor.")
+        val label = if (isMicrophoneOn()) Input.MIC.label else Input.SDR.label
+        begin(Input.SDR, "$label · " + if (isRadioOn()) "aguardando VIS…" else "ligue o receptor.", label)
     }
 
-    private fun begin(input: Input, label: String): Session {
+    /** O microfone tem um dono por vez: libera a captura do SSTV antes da análise de áudio. */
+    fun releaseMicrophone() {
+        if (session?.input == Input.MIC) stop()
+    }
+
+    private fun begin(input: Input, message: String, label: String = input.label): Session {
         stop()
-        val job = Session(input)
+        val job = Session(input, label)
         session = job
         stopButton.isEnabled = true
-        status.text = label
+        status.text = message
         return job
     }
 
@@ -195,36 +190,19 @@ internal class SstvPanel(
         if (job.image.getAndSet(frame.copy(pixels = frame.pixels.copyOf())) == null) {
             post {
                 val next = job.image.getAndSet(null)
-                if (session === job && next != null) paintImage(job.input, next)
+                if (session === job && next != null) paintImage(job.label, next)
             }
         }
     }
 
-    private fun paintImage(input: Input, event: SstvEvent.Image) {
-        status.text = "${input.label} · ${event.mode.label} · ${event.rows}/${event.mode.height} linhas"
+    private fun paintImage(label: String, event: SstvEvent.Image) {
+        status.text = "$label · ${event.mode.label} · ${event.rows}/${event.mode.height} linhas"
         if (event.rows == 0) return
         val image = Bitmap.createBitmap(event.pixels, event.mode.width, event.mode.height, Bitmap.Config.ARGB_8888)
         bitmap = image
         preview.setImageBitmap(image)
         preview.visibility = VISIBLE
         saveButton.isEnabled = true
-    }
-
-    @android.annotation.SuppressLint("MissingPermission")
-    private fun createRecorder(): AudioRecord {
-        for (rate in listOf(48_000, 44_100)) {
-            val minimum = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-            if (minimum <= 0) continue
-            val recorder = AudioRecord.Builder()
-                .setAudioSource(MediaRecorder.AudioSource.VOICE_RECOGNITION)
-                .setAudioFormat(AudioFormat.Builder().setSampleRate(rate)
-                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_IN_MONO).build())
-                .setBufferSizeInBytes(maxOf(minimum * 2, rate / 5))
-                .build()
-            if (recorder.state == AudioRecord.STATE_INITIALIZED) return recorder
-            recorder.release()
-        }
-        throw IOException("O Android não disponibilizou o microfone para SSTV.")
     }
 
     private fun bar(vararg actions: TextView) = LinearLayout(activity).apply {
@@ -252,7 +230,7 @@ internal class SstvPanel(
 
     private enum class Input(val label: String) { SDR("Áudio SDR"), MIC("Microfone"), WAV("Arquivo WAV") }
 
-    private class Session(val input: Input) {
+    private class Session(val input: Input, val label: String) {
         val image = AtomicReference<SstvEvent.Image?>()
         var worker: Thread? = null
         var radioDecoder: SstvDecoder? = null

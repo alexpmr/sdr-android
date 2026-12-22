@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">PT2VHF SDR Tool</string>
+    <!-- Nome embaixo do ícone no celular. -->
+    <string name="launcher_name">SDR</string>
 </resources>

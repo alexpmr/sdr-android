@@ -7,6 +7,7 @@ class VerificationTest {
     @Test fun receiver() = run("ReceiverVerificationKt", "--extended")
     @Test fun sstv() = run("SstvVerificationKt")
     @Test fun usbDriver() = run("UsbDriverVerificationKt")
+    @Test fun audio() = run("AudioVerificationKt")
 
     private fun run(suite: String, vararg args: String) {
         Class.forName("io.github.alexpmr.sdrandroid.$suite")

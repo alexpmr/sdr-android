@@ -23,6 +23,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
+import java.io.Closeable
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.roundToInt
@@ -36,9 +37,12 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         volume = prefs.getFloat("volume", 0.55f).coerceIn(0f, 1f),
         squelch = prefs.getFloat("squelch", -999f).takeIf { it in -90f..-20f }
     )
-    private var endpoint: Endpoint? = null
-    private var usb = prefs.getBoolean("usb", false)
-    private var engine: ReceiverEngine? = null
+    private var endpoint = prefs.getString("tcp.host", null)?.let { Endpoint(it, prefs.getInt("tcp.port", 1234)) }
+    private var source = chooseSource(savedSource(), endpoint, activity.hasSdr())
+    private val scale get() = if (source == SourceKind.MICROPHONE) SpectrumScale.AUDIO else SpectrumScale.RF
+    private var audioMarker = 1_000L
+    private var engine: Closeable? = null
+    internal var openAudioInput: () -> AudioInput = ::MicrophoneInput
     private var session = 0
     private var scanning = false
     private var scanUpdated = 0L
@@ -51,15 +55,17 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         }
         .build()
 
-    private val plot = SpectrumView(activity, ::updateZoom) { changeTuning(tuning.copy(frequency = it)) }
+    private val plot = SpectrumView(activity, ::updateZoom) { moveTo(it) }
     private val title = label(getString(R.string.app_name), 19f, SPLASH_WHITE, true)
     private val status = label("DESLIGADO", 11f, SPLASH_MUTED, true)
-    private val sourceButton = control("Simulador  ▾") { showSourcePicker() }
+    private val sourceButton = control("") { showSourcePicker() }
     private val powerButton = control("Ligar", primary = true) {
         if (engine == null) start() else stop()
     }
     private val message = label("", 13f, SPLASH_MUTED).apply { visibility = GONE }
-    val sstv = SstvPanel(activity, { engine != null }, { stop() })
+    val sstv = SstvPanel(
+        activity, { engine != null }, { engine is AudioEngine }, { stop() }
+    )
     private val frequency = label("", 34f, SPLASH_WHITE, true).apply {
         gravity = Gravity.CENTER
         typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
@@ -68,7 +74,7 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         background = RippleDrawable(ColorStateList.valueOf(RIPPLE), null, rounded(PANEL, 12))
         setOnClickListener { showFrequencyInput() }
     }
-    private val signal = label("Nível RF  ·  — dBFS", 12f, SPLASH_MUTED)
+    private val signal = label("", 12f, SPLASH_MUTED)
     private val squelch = control("Squelch") { showSquelchPicker() }
     private val zoomButton = control("Zoom 1×") { plot.resetZoom() }.apply {
         contentDescription = "Restaurar zoom do espectro"
@@ -88,6 +94,28 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
     }
     private val modeButtons = RadioMode.entries.associateWith { mode ->
         control(mode.label) { changeTuning(tuning.copy(mode = mode)) }
+    }
+    private val modes = horizontalScroll {
+        for (button in modeButtons.values) {
+            addView(button, LinearLayout.LayoutParams(-2, dp(41)).apply { marginEnd = dp(5) })
+        }
+    }
+    private val volume = row {
+        addView(label("Volume", 13f, SPLASH_MUTED))
+        addView(SeekBar(activity).apply {
+            max = 100
+            progress = (tuning.volume * 100).roundToInt()
+            contentDescription = "Volume do receptor"
+            progressTintList = ColorStateList.valueOf(ACCENT)
+            thumbTintList = ColorStateList.valueOf(ACCENT)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(view: SeekBar, value: Int, fromUser: Boolean) {
+                    if (fromUser) changeTuning(tuning.copy(volume = value / 100f))
+                }
+                override fun onStartTrackingTouch(view: SeekBar) = Unit
+                override fun onStopTrackingTouch(view: SeekBar) = Unit
+            })
+        }, LinearLayout.LayoutParams(0, dp(38), 1f))
     }
     private val presets = horizontalScroll {
         for (preset in DEMO_PRESETS) {
@@ -140,11 +168,7 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
                 addView(control("+") { step(1) }.apply { contentDescription = "Aumentar frequência" },
                     LinearLayout.LayoutParams(dp(44), dp(48)))
             })
-            addView(horizontalScroll {
-                for (button in modeButtons.values) {
-                    addView(button, LinearLayout.LayoutParams(-2, dp(41)).apply { marginEnd = dp(5) })
-                }
-            }, spaced(3))
+            addView(modes, spaced(3))
         }
         content.addView(tuner, spaced(13))
 
@@ -162,24 +186,7 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
             addView(squelch, LinearLayout.LayoutParams(-2, dp(42)))
         }, spaced(7))
 
-        content.addView(row {
-            val volumeLabel = label("Volume", 13f, SPLASH_MUTED)
-            addView(volumeLabel)
-            addView(SeekBar(activity).apply {
-                max = 100
-                progress = (tuning.volume * 100).roundToInt()
-                contentDescription = "Volume do receptor"
-                progressTintList = ColorStateList.valueOf(ACCENT)
-                thumbTintList = ColorStateList.valueOf(ACCENT)
-                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(view: SeekBar, value: Int, fromUser: Boolean) {
-                        if (fromUser) changeTuning(tuning.copy(volume = value / 100f))
-                    }
-                    override fun onStartTrackingTouch(view: SeekBar) = Unit
-                    override fun onStopTrackingTouch(view: SeekBar) = Unit
-                })
-            }, LinearLayout.LayoutParams(0, dp(38), 1f))
-        })
+        content.addView(volume)
         content.addView(presetsTitle, spaced(11))
         content.addView(presets, spaced(5))
         content.addView(control("Política de privacidade") {
@@ -198,7 +205,7 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         audioManager.abandonAudioFocusRequest(audioFocus)
         plot.clear()
         if (scanning) setScanner(false)
-        signal.text = "Nível RF  ·  — dBFS"
+        signal.text = levelText(null)
         status.text = "DESLIGADO"
         status.setTextColor(SPLASH_MUTED)
         powerButton.text = "Ligar"
@@ -206,14 +213,48 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
     }
 
     private fun start() {
-        if (usb) {
-            status.text = "ABRINDO USB"
-            status.setTextColor(ACCENT)
-            showMessage(null)
-            activity.requestUsb(captureCenter(tuning.frequency))
-        } else {
-            receive(endpoint?.let(::RtlTcpSource) ?: SimulatorSource())
+        when (source) {
+            SourceKind.MICROPHONE -> activity.requestSourceMicrophone()
+            SourceKind.SIMULATOR -> receive(SimulatorSource())
+            SourceKind.RTL_TCP -> endpoint?.let { receive(RtlTcpSource(it)) }
+            SourceKind.USB -> {
+                status.text = "ABRINDO USB"
+                status.setTextColor(ACCENT)
+                showMessage(null)
+                activity.requestUsb(captureCenter(tuning.frequency))
+            }
         }
+    }
+
+    fun microphoneDenied() = showMessage(
+        "Sem a permissão do microfone não há áudio para analisar. Libere-a nas configurações do app no Android ou escolha outra fonte."
+    )
+
+    fun analyzeMicrophone() {
+        if (engine != null || source != SourceKind.MICROPHONE) return
+        sstv.releaseMicrophone()
+        val token = ++session
+        var warned = false
+        val show = frameSink(token)
+        val analyzer = AudioEngine(
+            openAudioInput,
+            onConnected = { connected(token, "ANALISANDO") },
+            onFrame = { frame, muted ->
+                if (muted != warned) {
+                    warned = muted
+                    activity.runOnUiThread {
+                        if (session == token) showMessage(
+                            if (muted) "O microfone só está entregando silêncio. Confira se o Android ou outro app o bloqueou." else null
+                        )
+                    }
+                }
+                show(frame)
+            },
+            onError = { error -> activity.runOnUiThread { if (session == token) stop(error) } },
+            onAudio = { samples, count, rate -> sstv.acceptRadio(samples, count, 0, RadioMode.NFM, rate) }
+        )
+        opened(analyzer)
+        analyzer.start()
     }
 
     fun usbOpened(opened: UsbSession) {
@@ -236,75 +277,114 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
             return false
         }
         val token = ++session
-        val pendingFrame = AtomicReference<RadioFrame?>()
         val receiver = ReceiverEngine(
             source, tuning,
-            onConnected = {
-                activity.runOnUiThread {
-                    if (session == token) {
-                        status.text = "RECEBENDO"
-                        status.setTextColor(ACCENT)
-                    }
-                }
-            },
-            onFrame = { frame ->
-                if (pendingFrame.getAndSet(frame) == null) {
-                    activity.runOnUiThread {
-                        val latest = pendingFrame.getAndSet(null)
-                        if (session == token && latest != null) {
-                            plot.render(latest)
-                            refreshScanner()
-                            val squelchLabel = if (latest.squelchOpen) "" else "  ·  silenciado"
-                            val level = "Nível RF  ·  ${latest.levelDb.roundToInt()} dBFS$squelchLabel"
-                            if (signal.text.toString() != level) signal.text = level
-                        }
-                    }
-                }
-            },
+            onConnected = { connected(token, "RECEBENDO") },
+            onFrame = frameSink(token),
             onError = { error -> activity.runOnUiThread { if (session == token) stop(error) } },
             onAudio = sstv::acceptRadio
         )
-        engine = receiver
-        status.text = "CONECTANDO"
-        status.setTextColor(ACCENT)
-        powerButton.text = "Desligar"
-        showMessage(null)
+        opened(receiver)
         receiver.start()
         return true
     }
 
+    private fun opened(started: Closeable) {
+        engine = started
+        status.text = "CONECTANDO"
+        status.setTextColor(ACCENT)
+        powerButton.text = "Desligar"
+        showMessage(null)
+    }
+
+    private fun connected(token: Int, text: String) = activity.runOnUiThread {
+        if (session == token) {
+            status.text = text
+            status.setTextColor(ACCENT)
+        }
+    }
+
+    /** Entrega à interface só o quadro mais recente, para não acumular desenho atrasado. */
+    private fun frameSink(token: Int): (RadioFrame) -> Unit {
+        val pending = AtomicReference<RadioFrame?>()
+        return { frame ->
+            if (pending.getAndSet(frame) == null) {
+                activity.runOnUiThread {
+                    val latest = pending.getAndSet(null)
+                    if (session == token && latest != null) {
+                        plot.render(latest)
+                        refreshScanner()
+                        val level = levelText(latest)
+                        if (signal.text.toString() != level) signal.text = level
+                    }
+                }
+            }
+        }
+    }
+
+    private fun levelText(frame: RadioFrame?): String {
+        val level = "${frame?.levelDb?.roundToInt() ?: "—"} dBFS"
+        if (scale == SpectrumScale.RF) {
+            return "Nível RF  ·  $level" + if (frame?.squelchOpen == false) "  ·  silenciado" else ""
+        }
+        return "Áudio  ·  $level" +
+            (frame?.takeIf { it.levelDb > -100 }?.let { "  ·  pico ${scale.label(AudioAnalyzer.peak(it))}" }.orEmpty())
+    }
+
     private fun showSourcePicker() {
-        AlertDialog.Builder(activity).setTitle("Fonte IQ")
-            .setItems(arrayOf("Simulador", "RTL-SDR por USB (OTG)", "Servidor rtl_tcp")) { _, selected ->
+        AlertDialog.Builder(activity).setTitle("Fonte de sinal")
+            .setItems(arrayOf("Microfone (áudio)", "RTL-SDR por USB (OTG)", "Servidor rtl_tcp", "Simulador")) { _, selected ->
                 when (selected) {
-                    0 -> selectSource(null)
-                    1 -> selectSource(null, usbDongle = true)
-                    else -> showEndpointInput()
+                    0 -> selectSource(SourceKind.MICROPHONE)
+                    1 -> selectSource(SourceKind.USB)
+                    2 -> showEndpointInput()
+                    else -> selectSource(SourceKind.SIMULATOR)
                 }
             }.show()
     }
 
-    private fun selectSource(value: Endpoint?, usbDongle: Boolean = false) {
-        stop()
-        endpoint = value
-        usb = usbDongle
-        prefs.edit().putBoolean("usb", usb).apply()
+    /** Escolha feita pelo usuário. Até a 0.5.0 só a do dongle USB ficava salva. */
+    private fun savedSource(): SourceKind? =
+        SourceKind.entries.firstOrNull { it.name == prefs.getString("source", null) }
+            ?: SourceKind.USB.takeIf { prefs.getBoolean("usb", false) }
+
+    /** Reavalia a fonte inicial ao voltar ao app, por exemplo depois de instalar o driver. */
+    fun refreshDefaultSource() {
+        if (engine != null) return
+        val current = chooseSource(savedSource(), endpoint, activity.hasSdr())
+        if (current == source) return
+        source = current
         updateSource()
-        showMessage(when {
-            usb -> "Conecte o dongle com um cabo OTG e toque em Ligar."
-            else -> value?.let { "${it.host}  ·  porta ${it.port}" }
+        updateTuner()
+    }
+
+    private fun selectSource(value: SourceKind) {
+        stop()
+        source = value
+        prefs.edit().putString("source", value.name).apply()
+        updateSource()
+        updateTuner()
+        showMessage(when (value) {
+            SourceKind.MICROPHONE -> "Toque em Ligar para ver o espectro do som captado. O áudio não é gravado nem reproduzido."
+            SourceKind.USB -> "Conecte o dongle com um cabo OTG e toque em Ligar."
+            SourceKind.RTL_TCP -> endpoint?.let { "${it.host}  ·  porta ${it.port}" }
+            SourceKind.SIMULATOR -> null
         })
     }
 
     private fun updateSource() {
-        val simulator = !usb && endpoint == null
-        sourceButton.text = when {
-            usb -> "RTL-SDR USB  ▾"
-            simulator -> "Simulador  ▾"
-            else -> "rtl_tcp  ▾"
+        sourceButton.text = when (source) {
+            SourceKind.MICROPHONE -> "Microfone  ▾"
+            SourceKind.SIMULATOR -> "Simulador  ▾"
+            SourceKind.USB -> "RTL-SDR USB  ▾"
+            SourceKind.RTL_TCP -> "rtl_tcp  ▾"
         }
-        presetsTitle.visibility = if (simulator) VISIBLE else GONE
+        presetsTitle.visibility = if (source == SourceKind.SIMULATOR) VISIBLE else GONE
         presets.visibility = presetsTitle.visibility
+        val radio = if (scale == SpectrumScale.RF) VISIBLE else GONE
+        for (view in listOf(modes, squelch, volume)) view.visibility = radio
+        autoButton.text = if (scale == SpectrumScale.RF) "Auto sintonia" else "Ir ao pico"
+        signal.text = levelText(null)
     }
 
     private fun showEndpointInput() {
@@ -337,7 +417,9 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
                 } else if (number == null || number !in 1..65535) {
                     port.error = "Informe uma porta entre 1 e 65535."
                 } else {
-                    selectSource(Endpoint(address, number))
+                    endpoint = Endpoint(address, number)
+                    prefs.edit().putString("tcp.host", address).putInt("tcp.port", number).apply()
+                    selectSource(SourceKind.RTL_TCP)
                     dialog.dismiss()
                 }
             }
@@ -346,29 +428,32 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
     }
 
     private fun showFrequencyInput() {
+        val audio = scale == SpectrumScale.AUDIO
         val input = EditText(activity).apply {
             keyListener = DigitsKeyListener.getInstance("0123456789.,")
             setRawInputType(InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL)
-            setText(mhz(tuning.frequency))
+            setText(if (audio) audioMarker.toString() else mhz(tuning.frequency))
             setSelectAllOnFocus(true)
             isSingleLine = true
-            hint = "Ex. 145,430"
+            hint = if (audio) "Ex. 1000" else "Ex. 145,430"
         }
         val field = FrameLayout(activity).apply {
             setPadding(dp(24), 0, dp(24), 0)
             addView(input, LayoutParams(-1, -2))
         }
-        val dialog = AlertDialog.Builder(activity).setTitle("Frequência em MHz").setView(field)
-            .setNegativeButton("Cancelar", null).setPositiveButton("Sintonizar", null).create()
+        val dialog = AlertDialog.Builder(activity).setTitle("Frequência em ${scale.unit}").setView(field)
+            .setNegativeButton("Cancelar", null).setPositiveButton(if (audio) "Marcar" else "Sintonizar", null).create()
         dialog.setOnShowListener {
             input.requestFocus()
             dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val parsed = parseFrequencyMhz(input.text.toString())
+                val text = input.text.toString()
+                val parsed = if (audio) parseAudioHz(text) else parseFrequencyMhz(text)
                 if (parsed == null) {
-                    input.error = "Informe uma frequência entre 0,1 e 2.000 MHz."
+                    input.error = if (audio) "Informe uma frequência entre 0 e 24.000 Hz."
+                        else "Informe uma frequência entre 0,1 e 2.000 MHz."
                 } else {
-                    changeTuning(tuning.copy(frequency = parsed))
+                    moveTo(parsed)
                     dialog.dismiss()
                 }
             }
@@ -389,21 +474,33 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
     }
 
     private fun step(direction: Int) {
-        val next = (tuning.frequency + direction * tuning.mode.step).coerceIn(MIN_FREQUENCY, MAX_FREQUENCY)
-        changeTuning(tuning.copy(frequency = next))
+        if (scale == SpectrumScale.AUDIO) moveTo(audioMarker + direction * AUDIO_STEP)
+        else moveTo(tuning.frequency + direction * tuning.mode.step)
+    }
+
+    /** Sintoniza o rádio ou, na análise de áudio, posiciona o marcador. */
+    private fun moveTo(value: Long) {
+        val target = value.coerceIn(scale.range)
+        if (scale == SpectrumScale.AUDIO) {
+            audioMarker = target
+            updateTuner()
+        } else {
+            changeTuning(tuning.copy(frequency = target))
+        }
     }
 
     private fun changeTuning(value: Tuning) {
         if (value == tuning) return
         tuning = value
-        engine?.tuning = value
+        (engine as? ReceiverEngine)?.tuning = value
         prefs.edit().putLong("frequency", value.frequency).putString("mode", value.mode.name)
             .putFloat("volume", value.volume).putFloat("squelch", value.squelch ?: -999f).apply()
         updateTuner()
     }
 
     private fun updateTuner() {
-        val display = "${mhz(tuning.frequency)} MHz"
+        val audio = scale == SpectrumScale.AUDIO
+        val display = scale.label(if (audio) audioMarker else tuning.frequency)
         frequency.text = display
         frequency.contentDescription = "Ajustar frequência. $display"
         squelch.text = tuning.squelch?.let { "SQL  ${it.toInt()}" } ?: "SQL  aberto"
@@ -413,10 +510,11 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
             button.setTextColor(if (active) 0xFF062132.toInt() else SPLASH_WHITE)
             button.isSelected = active
         }
-        val autoAvailable = tuning.mode != RadioMode.USB && tuning.mode != RadioMode.LSB
+        val autoAvailable = audio || tuning.mode != RadioMode.USB && tuning.mode != RadioMode.LSB
         autoButton.isEnabled = autoAvailable
         autoButton.alpha = if (autoAvailable) 1f else 0.5f
-        plot.setTuning(tuning)
+        if (audio) plot.setMarker(audioMarker, 0..0, AUDIO_STEP)
+        else plot.setMarker(tuning.frequency, tuning.mode.low..tuning.mode.high, tuning.mode.step)
         refreshScanner(force = true)
     }
 
@@ -447,13 +545,13 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         val now = SystemClock.uptimeMillis()
         if (!force && now - scanUpdated < 400) return
         scanUpdated = now
-        val hits = plot.signals(tuning.mode)
+        val hits = signals()
             .take(8)
-            .map { SpectrumScanner.tune(it, tuning.mode) to it.levelDb.roundToInt() }
+            .map { frequencyOf(it) to it.levelDb.roundToInt() }
             .distinctBy { it.first }
             .sortedBy { it.first }
         val caption = when {
-            plot.visibleWindow() == null -> "Aguardando IQ"
+            plot.visibleWindow() == null -> "Aguardando sinal"
             hits.isEmpty() -> "Nenhum sinal nesta janela"
             hits.size == 1 -> "1 sinal nesta janela"
             else -> "${hits.size} sinais nesta janela"
@@ -463,7 +561,7 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
             for (index in hits.indices) {
                 if (hits[index] != displayedHits[index]) {
                     val (frequency, level) = hits[index]
-                    (scanHits.getChildAt(index) as TextView).text = "${mhz(frequency, 4)} MHz  ·  $level dBFS"
+                    (scanHits.getChildAt(index) as TextView).text = "${scale.label(frequency, 4)}  ·  $level dBFS"
                 }
             }
             displayedHits = hits
@@ -473,28 +571,38 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         scanHits.removeAllViews()
         for ((frequency, level) in hits) {
             scanHits.addView(
-                control("${mhz(frequency, 4)} MHz  ·  $level dBFS") {
-                    changeTuning(tuning.copy(frequency = frequency))
-                },
+                control("${scale.label(frequency, 4)}  ·  $level dBFS") { moveTo(frequency) },
                 LinearLayout.LayoutParams(-2, dp(43)).apply { marginEnd = dp(6) }
             )
         }
     }
 
+    private fun signals(): List<SignalHit> = plot.signals(
+        if (scale == SpectrumScale.AUDIO) AUDIO_TONE_WIDTH else tuning.mode.high - tuning.mode.low
+    )
+
+    private fun frequencyOf(hit: SignalHit): Long =
+        if (scale == SpectrumScale.AUDIO) hit.frequency.coerceIn(scale.range)
+        else SpectrumScanner.tune(hit, tuning.mode)
+
     private fun autoTune() {
         val window = plot.visibleWindow()
         if (window == null) {
-            showMessage("Ligue a recepção para usar a sintonia automática.")
+            showMessage("Ligue a recepção para usar este recurso.")
             return
         }
-        val hit = SpectrumScanner.choose(plot.signals(tuning.mode), tuning.frequency, window, tuning.mode)
+        val hit = if (scale == SpectrumScale.AUDIO) signals().firstOrNull()
+            else SpectrumScanner.choose(signals(), tuning.frequency, window, tuning.mode)
         if (hit == null) {
             showMessage("Nenhum sinal adequado nesta janela.")
             return
         }
-        val selected = SpectrumScanner.tune(hit, tuning.mode)
-        changeTuning(tuning.copy(frequency = selected))
-        showMessage("Sintonia automática em ${mhz(selected, 4)} MHz.")
+        val selected = frequencyOf(hit)
+        moveTo(selected)
+        showMessage(
+            (if (scale == SpectrumScale.AUDIO) "Tom mais forte em " else "Sintonia automática em ") +
+                "${scale.label(selected, 4)}."
+        )
     }
 
     private fun showMessage(value: String?) {
@@ -548,5 +656,7 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         const val PANEL = 0xFF101F3C.toInt()
         const val CONTROL = 0xFF172E4B.toInt()
         const val RIPPLE = 0x4063DEEF
+        const val AUDIO_STEP = 10L
+        const val AUDIO_TONE_WIDTH = 60
     }
 }

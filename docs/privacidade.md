@@ -1,6 +1,6 @@
 # Política de Privacidade do PT2VHF SDR Tool para Android
 
-Última atualização: 22 de dezembro de 2026 (versão 0.5.0-alpha)
+Última atualização: 22 de dezembro de 2026 (versão 0.6.0-alpha)
 
 Esta política se aplica ao aplicativo **PT2VHF SDR Tool** para Android (`com.pt2vhf.sdr`).
 
@@ -10,11 +10,11 @@ O aplicativo não coleta nem compartilha dados pessoais. Não há cadastro, anú
 
 ## O que o aplicativo usa
 
-- **Microfone (opcional).** Só é usado quando você toca em **Microfone** no painel SSTV, para decodificar uma imagem a partir do som ambiente. O áudio é processado na hora, no aparelho, e não é gravado nem enviado.
+- **Microfone (opcional).** É usado para mostrar o espectro do som, quando a fonte **Microfone** está selecionada e você toca em **Ligar**, e para decodificar uma imagem, quando você toca em **Microfone** no painel SSTV. A captura termina ao tocar em **Desligar** ou **Parar** e ao sair da tela do aplicativo. O áudio é processado na hora, no aparelho, e não é gravado, reproduzido nem enviado.
 - **Internet e rede local.** O aplicativo se conecta somente ao servidor `rtl_tcp` cujo endereço você informar, ou ao driver do SDR instalado no próprio aparelho. Ele envia comandos de rádio, como frequência, taxa e ganho, e recebe amostras do sinal. O operador do servidor que você escolher vê o endereço IP da conexão e as frequências pedidas. O protocolo `rtl_tcp` não tem criptografia, por isso use servidores em rede confiável.
 - **Dongle USB.** Para usar um RTL-SDR no cabo OTG, o aplicativo pede ao **SDR driver**, um aplicativo separado da Signalware, que abra o dongle. Esse aplicativo tem a sua própria política de privacidade. O PT2VHF SDR Tool lê o nome do dongle para mostrá-lo na tela.
 - **Arquivos.** O aplicativo abre apenas o arquivo WAV que você escolher e salva uma imagem PNG apenas no local que você indicar.
-- **Configurações.** A última frequência, o modo, o volume, o squelch e a escolha do dongle USB ficam no armazenamento privado do aplicativo.
+- **Configurações.** A última frequência, o modo, o volume, o squelch, a fonte escolhida e o endereço do servidor `rtl_tcp` ficam no armazenamento privado do aplicativo.
 
 ## Exclusão dos dados
 

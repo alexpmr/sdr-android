@@ -1,5 +1,7 @@
 package io.github.alexpmr.sdrandroid
 
+import android.Manifest
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
 import android.app.Instrumentation
 import android.content.Intent
@@ -15,7 +17,9 @@ import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.TextView
 import java.io.File
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.sin
 
 class ReceiverGestureVerification : Instrumentation() {
     private val notes = mutableListOf<String>()
@@ -34,10 +38,10 @@ class ReceiverGestureVerification : Instrumentation() {
     override fun onStart() {
         val results = Bundle()
         val success = runCatching {
-            val intent = Intent().setClassName(targetContext.packageName, MainActivity::class.java.name)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            activity = startActivitySync(intent)
+            activity = open()
+            verifyLauncherName()
             when (scenario) {
+                "mic" -> verifyMicrophone()
                 "sstv" -> verifySstv()
                 "usb" -> verifyUsb()
                 else -> verifyReceiver()
@@ -46,6 +50,134 @@ class ReceiverGestureVerification : Instrumentation() {
         success.exceptionOrNull()?.let { notes.add(it.stackTraceToString()) }
         results.putString("stream", "\n" + notes.joinToString("\n") + "\n")
         finish(if (success.isSuccess) Activity.RESULT_OK else Activity.RESULT_CANCELED, results)
+    }
+
+    private fun open(): Activity = startActivitySync(
+        Intent().setClassName(targetContext.packageName, MainActivity::class.java.name)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    )
+
+    private fun verifyLauncherName() {
+        val packages = targetContext.packageManager
+        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(targetContext.packageName)
+        @Suppress("DEPRECATION")
+        val name = checkNotNull(packages.resolveActivity(launcher, 0)).loadLabel(packages).toString()
+        val app = targetContext.applicationInfo.loadLabel(packages).toString()
+        check(name == "SDR" && app == "SDR") { "Nome no aparelho: $name / $app" }
+        awaitText("PT2VHF SDR Tool")
+        notes.add("OK | nome | SDR embaixo do ícone e PT2VHF SDR Tool dentro do app")
+    }
+
+    private fun chooseSource(name: String) {
+        tap(awaitNode { it.text.endsWith("▾") })
+        clickDialog(name)
+    }
+
+    /** Sem driver, sem dongle e sem servidor: o script desativa o driver de teste antes deste cenário. */
+    private fun verifyMicrophone() {
+        awaitText("Microfone  ▾")
+        notes.add("OK | fonte padrão | microfone, sem SDR nem rtl_tcp")
+
+        tap(awaitText("Ligar"))
+        uiAutomation.serviceInfo = uiAutomation.serviceInfo.apply {
+            flags = flags or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
+        }
+        val deny = dialogNodes { it.viewIdResourceName?.endsWith(":id/permission_deny_button") == true }.first()
+        check(deny.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        awaitDialogGone()
+        awaitNode { it.text.startsWith("Sem a permissão do microfone") }
+        awaitText("DESLIGADO")
+        notes.add("OK | permissão negada | orientação na tela e receptor desligado")
+
+        uiAutomation.grantRuntimePermission(targetContext.packageName, Manifest.permission.RECORD_AUDIO)
+        tap(awaitText("Ligar"))
+        awaitText("ANALISANDO")
+        awaitNode { it.text.startsWith("Áudio  ·  -") }
+        tap(awaitText("Desligar"))
+        awaitText("DESLIGADO")
+        notes.add("OK | AudioRecord | o microfone do aparelho entregou quadros de espectro")
+
+        val screen = checkNotNull(find<ReceiverScreen>(activity.window.decorView))
+        screen.openAudioInput = { ToneInput(1_500 to 0.2, 4_000 to 0.05) }
+        tap(awaitText("Ligar"))
+        awaitNode { it.text.endsWith("pico 1.500 Hz") }
+        val plot = awaitNode { it.description.endsWith("Faixa visível de 0 a 24.000 Hz.") }
+        check(snapshotNow().none { it.text in listOf("NFM", "Volume", "Sinais do simulador") || it.text.startsWith("SQL") })
+        notes.add("OK | espectro de áudio | 0 a 24.000 Hz, pico em 1.500 Hz, controles de rádio ocultos")
+
+        tapAt(plot.bounds.centerX().toFloat(), plot.bounds.centerY().toFloat())
+        val marked = awaitNode {
+            it.description.startsWith("Ajustar frequência.") && abs(audioHz(it.text) - 12_000) <= 150
+        }
+        tap(awaitText("Ir ao pico"))
+        awaitNode { it.description.startsWith("Ajustar frequência.") && abs(audioHz(it.text) - 1_500) <= 5 }
+        tap(awaitText("Scanner"))
+        awaitText("2 sinais nesta janela")
+        SystemClock.sleep(4_000)
+        screenshot("microfone")
+        tap(awaitNode { it.text.endsWith("dBFS") && abs(audioHz(it.text) - 4_000) <= 5 })
+        awaitNode { it.description.startsWith("Ajustar frequência.") && abs(audioHz(it.text) - 4_000) <= 5 }
+        tap(awaitFrequencyControl())
+        setDialogField(0, "1000")
+        clickDialog("Marcar")
+        awaitText("1.000 Hz")
+        notes.add("OK | marcador | toque em ${marked.text}, ir ao pico, scanner e entrada em Hz")
+
+        tap(awaitText("SSTV RX"))
+        tap(awaitText("Microfone"))
+        awaitText("Microfone · aguardando VIS…")
+        awaitText("ANALISANDO")
+        tap(awaitText("Desligar"))
+        awaitText("Microfone · recepção encerrada.")
+        tap(awaitText("SSTV RX"))
+        notes.add("OK | SSTV | usa o mesmo microfone sem interromper o espectro")
+
+        screen.openAudioInput = { ToneInput() }
+        tap(awaitText("Ligar"))
+        awaitNode { it.text.startsWith("O microfone só está entregando silêncio.") }
+        tap(awaitText("Desligar"))
+        notes.add("OK | microfone bloqueado | aviso de silêncio depois de 3 s")
+
+        chooseSource("Simulador")
+        awaitText("Simulador  ▾")
+        tap(awaitText("Ligar"))
+        awaitText("RECEBENDO")
+        awaitRange()
+        tap(awaitText("Desligar"))
+        notes.add("OK | microfone → simulador | espectro de volta a MHz")
+
+        chooseSource("Servidor rtl_tcp")
+        setDialogField(0, "127.0.0.1")
+        setDialogField(1, "1234")
+        clickDialog("Selecionar")
+        awaitText("rtl_tcp  ▾")
+        runOnMainSync { activity.finish() }
+        waitForIdleSync()
+        activity = open()
+        awaitText("rtl_tcp  ▾")
+        notes.add("OK | servidor rtl_tcp | continua configurado ao reabrir o app")
+    }
+
+    private fun awaitFrequencyControl() = awaitNode { it.description.startsWith("Ajustar frequência.") }
+
+    private fun audioHz(text: String): Long =
+        Regex("([0-9.]+) Hz").find(text)?.groupValues?.get(1)?.replace(".", "")?.toLongOrNull() ?: Long.MIN_VALUE
+
+    /** Gera tons em tempo real no lugar do microfone. Sem tons, entrega silêncio digital. */
+    private class ToneInput(private vararg val tones: Pair<Int, Double>) : AudioInput {
+        override val rate = AUDIO_RATE
+        private var sample = 0L
+
+        override fun read(samples: FloatArray): Int {
+            Thread.sleep(20)
+            for (index in samples.indices) {
+                samples[index] = tones.sumOf { (hz, amplitude) -> amplitude * sin(2 * PI * hz * sample / rate) }.toFloat()
+                sample++
+            }
+            return samples.size
+        }
+
+        override fun close() = Unit
     }
 
     private fun verifySstv() {
@@ -57,14 +189,13 @@ class ReceiverGestureVerification : Instrumentation() {
 
         val wav = File(targetContext.cacheDir, "robot36.wav")
         check(wav.isFile) { "Gravação de teste ausente no cache do app." }
-        runOnMainSync { checkNotNull(findPanel(activity.window.decorView)).openWav(Uri.fromFile(wav)) }
+        runOnMainSync { checkNotNull(find<SstvPanel>(activity.window.decorView)).openWav(Uri.fromFile(wav)) }
         awaitNode(timeoutMs = 45_000) { it.text.startsWith("Arquivo concluído · 1 imagem") }
         awaitNode { it.description == "Imagem recebida por SSTV" }
         notes.add("OK | WAV PCM16 | Robot 36 reconstruído e mostrado no painel")
 
         val port = sstvPort ?: return
-        tap(awaitNode { it.text.startsWith("Simulador") })
-        clickDialog("Servidor rtl_tcp")
+        chooseSource("Servidor rtl_tcp")
         setDialogField(0, "127.0.0.1")
         setDialogField(1, port.toString())
         clickDialog("Selecionar")
@@ -78,8 +209,9 @@ class ReceiverGestureVerification : Instrumentation() {
     }
 
     private fun verifyUsb() {
-        tap(awaitNode { it.text.startsWith("Simulador") })
-        clickDialog("RTL-SDR por USB (OTG)")
+        awaitText("RTL-SDR USB  ▾")
+        notes.add("OK | fonte padrão | RTL-SDR USB, com o driver instalado")
+        chooseSource("RTL-SDR por USB (OTG)")
         awaitText("Conecte o dongle com um cabo OTG e toque em Ligar.")
 
         selectFrequency("145,430")
@@ -140,12 +272,12 @@ class ReceiverGestureVerification : Instrumentation() {
         file.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
-    private fun findPanel(view: View): SstvPanel? {
-        if (view is SstvPanel) return view
-        if (view is ViewGroup) {
-            for (index in 0 until view.childCount) {
-                findPanel(view.getChildAt(index))?.let { return it }
-            }
+    private inline fun <reified T : View> find(root: View): T? {
+        val queue = ArrayDeque(listOf(root))
+        while (queue.isNotEmpty()) {
+            val view = queue.removeFirst()
+            if (view is T) return view
+            if (view is ViewGroup) for (index in 0 until view.childCount) queue.add(view.getChildAt(index))
         }
         return null
     }
@@ -153,6 +285,7 @@ class ReceiverGestureVerification : Instrumentation() {
     private fun clickDialog(text: String) {
         val node = dialogNodes { it.text?.toString()?.equals(text, ignoreCase = true) == true }.first()
         check(node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) { "Não foi possível selecionar $text." }
+        awaitDialogGone()
     }
 
     private fun setDialogField(index: Int, text: String) {
@@ -177,6 +310,8 @@ class ReceiverGestureVerification : Instrumentation() {
     }
 
     private fun verifyReceiver() {
+        chooseSource("Simulador")
+        awaitText("Simulador  ▾")
         tap(awaitText("Ligar"))
         awaitText("RECEBENDO")
         val full = awaitRange()
@@ -267,6 +402,14 @@ class ReceiverGestureVerification : Instrumentation() {
 
     private fun tap(node: Node) = tapAt(node.bounds.centerX().toFloat(), node.bounds.centerY().toFloat())
 
+    /** O foco volta ao app antes de a janela do diálogo sair da tela, e ela ainda receberia o próximo toque. */
+    private fun awaitDialogGone() {
+        SystemClock.sleep(300)
+        val deadline = SystemClock.uptimeMillis() + 2_000 // Pode haver outro diálogo em seguida.
+        while (!activity.hasWindowFocus() && SystemClock.uptimeMillis() < deadline) SystemClock.sleep(50)
+        SystemClock.sleep(700)
+    }
+
     private fun tapAt(x: Float, y: Float) {
         downTime = SystemClock.uptimeMillis()
         motion(MotionEvent.ACTION_DOWN, floatArrayOf(x), y)
@@ -319,6 +462,12 @@ class ReceiverGestureVerification : Instrumentation() {
             SystemClock.sleep(130)
         } while (SystemClock.uptimeMillis() < deadline)
         error("Controle não encontrado: " + nodes.map { it.text }.filter { it.isNotBlank() }.joinToString(", "))
+    }
+
+    private fun snapshotNow(): List<Node> {
+        var nodes = emptyList<Node>()
+        runOnMainSync { nodes = snapshot(activity.window.decorView) }
+        return nodes
     }
 
     private fun snapshot(view: View): List<Node> = buildList {
