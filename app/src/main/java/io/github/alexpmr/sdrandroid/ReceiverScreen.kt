@@ -38,7 +38,8 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         squelch = prefs.getFloat("squelch", -999f).takeIf { it in -90f..-20f }
     )
     private var endpoint = prefs.getString("tcp.host", null)?.let { Endpoint(it, prefs.getInt("tcp.port", 1234)) }
-    private var source = chooseSource(savedSource(), endpoint, activity.hasSdr())
+    private var source = chooseSource(savedSource(), endpoint, activity.sdrConnected())
+    private var picked = false
     private val scale get() = if (source == SourceKind.MICROPHONE) SpectrumScale.AUDIO else SpectrumScale.RF
     private var audioMarker = 1_000L
     private var engine: Closeable? = null
@@ -141,7 +142,7 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         content.addView(row {
             addView(title, LinearLayout.LayoutParams(0, -2, 1f))
             addView(status)
-            addView(control("✕") { activity.close() }.apply { contentDescription = "Fechar o app" },
+            addView(control("✕") { activity.confirmExit() }.apply { contentDescription = "Fechar o app" },
                 LinearLayout.LayoutParams(dp(44), dp(42)).apply { marginStart = dp(10) })
         })
         content.addView(row {
@@ -197,6 +198,8 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         updateSource()
         updateTuner()
     }
+
+    fun isBusy() = engine != null || sstv.isRunning()
 
     fun stop(reason: String? = null) {
         val running = engine ?: return
@@ -350,10 +353,10 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         SourceKind.entries.firstOrNull { it.name == prefs.getString("source", null) }
             ?: SourceKind.USB.takeIf { prefs.getBoolean("usb", false) }
 
-    /** Reavalia a fonte inicial ao voltar ao app, por exemplo depois de instalar o driver. */
+    /** Reavalia a fonte inicial ao voltar ao app, por exemplo depois de conectar o dongle. */
     fun refreshDefaultSource() {
-        if (engine != null) return
-        val current = chooseSource(savedSource(), endpoint, activity.hasSdr())
+        if (engine != null || picked) return
+        val current = chooseSource(savedSource(), endpoint, activity.sdrConnected())
         if (current == source) return
         source = current
         updateSource()
@@ -362,6 +365,7 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
 
     private fun selectSource(value: SourceKind) {
         stop()
+        picked = true
         source = value
         prefs.edit().putString("source", value.name).apply()
         updateSource()

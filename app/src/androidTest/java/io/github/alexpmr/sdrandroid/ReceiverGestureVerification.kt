@@ -18,6 +18,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.TextView
+import com.google.android.play.core.appupdate.testing.FakeAppUpdateManager
 import java.io.File
 import kotlin.math.PI
 import kotlin.math.abs
@@ -40,7 +41,12 @@ class ReceiverGestureVerification : Instrumentation() {
     override fun onStart() {
         val results = Bundle()
         val success = runCatching {
+            if (scenario == "update") {
+                verifyUpdate()
+                return@runCatching
+            }
             activity = open()
+            if (scenario == "receiver") verifySplash()
             verifyLauncherName()
             when (scenario) {
                 "mic" -> verifyMicrophone()
@@ -59,6 +65,14 @@ class ReceiverGestureVerification : Instrumentation() {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     )
 
+    private fun verifySplash() {
+        val version = targetContext.packageManager.getPackageInfo(targetContext.packageName, 0).versionName
+        awaitNode { it.description == "PT2VHF SDR Tool v$version" }
+        SystemClock.sleep(1_000)
+        screenshot("splash")
+        notes.add("OK | splash | versão $version")
+    }
+
     private fun verifyLauncherName() {
         val packages = targetContext.packageManager
         val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(targetContext.packageName)
@@ -70,12 +84,60 @@ class ReceiverGestureVerification : Instrumentation() {
         notes.add("OK | nome | SDR embaixo do ícone e PT2VHF SDR Tool dentro do app")
     }
 
+    private fun verifyUpdate() {
+        val play = FakeAppUpdateManager(targetContext)
+        PlayUpdate.createManager = { play }
+        activity = open()
+        awaitText("Ligar")
+        check(!play.isImmediateFlowVisible) { "Atualização oferecida sem versão nova" }
+        notes.add("OK | sem versão nova | o app abre normalmente")
+
+        play.setUpdateAvailable(Int.MAX_VALUE)
+        chooseSource("Simulador")
+        tap(awaitText("Ligar"))
+        awaitText("RECEBENDO")
+        returnToApp()
+        check(!play.isImmediateFlowVisible) { "A atualização interrompeu a recepção" }
+        notes.add("OK | durante a recepção | nenhuma interrupção")
+        runOnMainSync { activity.finish() }
+        waitForIdleSync()
+
+        activity = open()
+        awaitUpdateFlow(play)
+        notes.add("OK | versão nova no Google Play | oferecida ao abrir o app")
+        play.userRejectsUpdate()
+        runOnMainSync { (activity as MainActivity).updateAnswered(Activity.RESULT_CANCELED) }
+        returnToApp()
+        check(!play.isImmediateFlowVisible) { "Insistiu depois da recusa" }
+        awaitText("Ligar")
+        runOnMainSync { activity.finish() }
+        waitForIdleSync()
+        activity = open()
+        awaitUpdateFlow(play)
+        notes.add("OK | recusar a atualização | o app segue e só pergunta na próxima abertura")
+    }
+
+    private fun returnToApp() {
+        runOnMainSync {
+            callActivityOnPause(activity)
+            callActivityOnResume(activity)
+        }
+        SystemClock.sleep(1_000)
+    }
+
+    private fun awaitUpdateFlow(play: FakeAppUpdateManager) {
+        val deadline = SystemClock.uptimeMillis() + 10_000
+        while (!play.isImmediateFlowVisible) {
+            check(SystemClock.uptimeMillis() < deadline) { "A atualização não foi oferecida" }
+            SystemClock.sleep(100)
+        }
+    }
+
     private fun chooseSource(name: String) {
         tap(awaitNode { it.text.endsWith("▾") })
         clickDialog(name)
     }
 
-    /** Sem driver, sem dongle e sem servidor: o script desativa o driver de teste antes deste cenário. */
     private fun verifyMicrophone() {
         awaitText("Microfone  ▾")
         notes.add("OK | fonte padrão | microfone, sem SDR nem rtl_tcp")
@@ -211,8 +273,8 @@ class ReceiverGestureVerification : Instrumentation() {
     }
 
     private fun verifyUsb() {
-        awaitText("RTL-SDR USB  ▾")
-        notes.add("OK | fonte padrão | RTL-SDR USB, com o driver instalado")
+        awaitText("Microfone  ▾")
+        notes.add("OK | fonte padrão | microfone, com o driver instalado e nenhum dongle conectado")
         chooseSource("RTL-SDR por USB (OTG)")
         awaitText("Conecte o dongle com um cabo OTG e toque em Ligar.")
 
@@ -249,6 +311,12 @@ class ReceiverGestureVerification : Instrumentation() {
         awaitNode { it.text.startsWith("Nenhum dongle RTL-SDR encontrado.") }
         awaitText("DESLIGADO")
         notes.add("OK | sem dongle | orientação sobre OTG em português e receptor desligado")
+
+        runOnMainSync { activity.finish() }
+        waitForIdleSync()
+        activity = open()
+        awaitText("Microfone  ▾")
+        notes.add("OK | reabrir sem dongle | volta ao microfone, mesmo com o USB escolhido da última vez")
     }
 
     private fun selectFrequency(mhz: String) {
@@ -368,10 +436,18 @@ class ReceiverGestureVerification : Instrumentation() {
         notes.add("OK | tocar em resultado do scanner | VFO em ${tuned.text}")
 
         sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        dialogNodes { it.text?.toString() == "Sair do SDR?" }
+        screenshot("sair")
+        clickDialog("Cancelar")
+        awaitText("RECEBENDO")
+        notes.add("OK | cancelar a saída | a recepção continua")
+        sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        clickDialog("Sair")
         awaitClosed()
         notes.add("OK | Voltar durante a recepção | app encerrado e fora dos recentes")
         activity = open()
         tap(awaitNode { it.description == "Fechar o app" })
+        clickDialog("Sair")
         awaitClosed()
         notes.add("OK | botão ✕ | app encerrado e fora dos recentes")
     }

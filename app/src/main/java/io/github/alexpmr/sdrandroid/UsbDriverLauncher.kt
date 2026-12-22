@@ -6,6 +6,7 @@ import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbManager
 import android.net.Uri
 import android.os.Bundle
@@ -52,10 +53,17 @@ internal class UsbDriverLauncher(
         port = state?.getInt(PORT_KEY) ?: 0
     }
 
-    /** Há um driver SDR instalado ou um dongle RTL2832U ligado ao cabo OTG. */
-    fun hasSdr(): Boolean = installedDrivers().isNotEmpty() ||
-        activity.getSystemService(UsbManager::class.java)?.deviceList?.values.orEmpty()
-            .any { it.vendorId == REALTEK && it.productId in RTL2832U }
+    /**
+     * Há um SDR ligado ao cabo OTG. Vários dongles usam identificadores de outras marcas; com o driver
+     * instalado, basta uma interface própria do fabricante, que teclados, mouses e pendrives não têm.
+     */
+    fun sdrConnected(): Boolean {
+        val devices = activity.getSystemService(UsbManager::class.java)?.deviceList?.values.orEmpty()
+        if (devices.any { it.vendorId == REALTEK && it.productId in RTL2832U }) return true
+        return devices.any { device ->
+            (0 until device.interfaceCount).any { device.getInterface(it).interfaceClass == UsbConstants.USB_CLASS_VENDOR_SPEC }
+        } && installedDrivers().isNotEmpty()
+    }
 
     private fun installedDrivers(): List<Pair<String, ComponentName>> {
         val packages = activity.packageManager

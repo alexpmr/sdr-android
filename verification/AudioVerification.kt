@@ -110,11 +110,16 @@ private fun checkDefaultSource(): String {
     check(chooseSource(null, null, false) == SourceKind.MICROPHONE)
     check(chooseSource(null, null, true) == SourceKind.USB)
     check(chooseSource(null, server, false) == SourceKind.RTL_TCP)
-    check(chooseSource(null, server, true) == SourceKind.RTL_TCP)
-    for (saved in SourceKind.entries) for (sdr in listOf(false, true)) check(chooseSource(saved, server, sdr) == saved)
+    check(chooseSource(null, server, true) == SourceKind.USB)
+    for (saved in listOf(SourceKind.MICROPHONE, SourceKind.SIMULATOR, SourceKind.RTL_TCP)) {
+        for (sdr in listOf(false, true)) check(chooseSource(saved, server, sdr) == saved)
+    }
+    check(chooseSource(SourceKind.USB, null, true) == SourceKind.USB)
+    check(chooseSource(SourceKind.USB, null, false) == SourceKind.MICROPHONE)
+    check(chooseSource(SourceKind.USB, server, false) == SourceKind.RTL_TCP)
     check(chooseSource(SourceKind.RTL_TCP, null, false) == SourceKind.MICROPHONE)
     check(chooseSource(SourceKind.SIMULATOR, null, true) == SourceKind.SIMULATOR)
-    return "microfone sem SDR nem rtl_tcp, e escolha salva respeitada"
+    return "microfone sem SDR conectado nem rtl_tcp, mesmo com o USB salvo da última vez"
 }
 
 private fun checkInput(): String {

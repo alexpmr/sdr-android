@@ -116,6 +116,8 @@ internal class SstvPanel(
         job.radioDecoder?.accept(samples, count)
     }
 
+    fun isRunning() = session != null
+
     fun radioStopped() {
         if (session?.input == Input.SDR) {
             stop("${session?.label} · recepção encerrada.")

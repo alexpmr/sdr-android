@@ -29,11 +29,11 @@ Esta é uma versão de testes. A faixa de frequências depende do dongle, e o co
 
 O aplicativo apenas recebe. Respeite a legislação do seu país sobre a escuta de radiocomunicações.
 
-## Notas da versão 0.6.1-alpha (máximo de 500 caracteres)
+## Notas da versão 0.6.2-alpha (máximo de 500 caracteres)
 
-• O Voltar agora fecha o app de verdade, em vez de só minimizar.
-• Novo botão ✕ no topo para fechar o app.
-• Nova fonte Microfone: espectro e waterfall do áudio de 0 a 24 kHz, com pico em Hz e scanner de tons.
+• Ao abrir, o app oferece a versão nova pelo Google Play.
+• A tela de abertura mostra a versão do app.
+• O app pede confirmação e fecha de verdade pelo Voltar ou pelo novo botão ✕.
+• O microfone é a fonte inicial quando não há SDR conectado nem rtl_tcp configurado: espectro e waterfall do áudio de 0 a 24 kHz.
 • SSTV pelo microfone junto com o espectro.
-• O app lembra a fonte e o servidor rtl_tcp.
 • O nome embaixo do ícone agora é SDR.
