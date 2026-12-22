@@ -139,7 +139,7 @@ class ReceiverGestureVerification : Instrumentation() {
         notes.add("OK | microfone bloqueado | aviso de silêncio depois de 3 s")
 
         chooseSource("Simulador")
-        awaitText("Sinais do simulador")
+        awaitText("Simulador  ▾")
         tap(awaitText("Ligar"))
         awaitText("RECEBENDO")
         awaitRange()
