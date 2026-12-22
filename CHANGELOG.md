@@ -1,5 +1,11 @@
 # Histórico do PT2VHF SDR Tool
 
+## 0.6.2-alpha
+
+- Versão exibida na tela de abertura.
+- Confirmação antes de sair, pelo Voltar ou pelo **✕**.
+- Microfone como fonte ao abrir sempre que não houver SDR conectado nem servidor `rtl_tcp` configurado, mesmo com o driver instalado ou com o USB escolhido da última vez.
+
 ## 0.6.1-alpha
 
 - O **Voltar** do Android encerra a recepção e fecha o app, em vez de só minimizar.

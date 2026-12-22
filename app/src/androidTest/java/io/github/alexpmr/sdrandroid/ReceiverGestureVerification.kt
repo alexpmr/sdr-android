@@ -41,6 +41,7 @@ class ReceiverGestureVerification : Instrumentation() {
         val results = Bundle()
         val success = runCatching {
             activity = open()
+            if (scenario == "receiver") verifySplash()
             verifyLauncherName()
             when (scenario) {
                 "mic" -> verifyMicrophone()
@@ -59,6 +60,14 @@ class ReceiverGestureVerification : Instrumentation() {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     )
 
+    private fun verifySplash() {
+        val version = targetContext.packageManager.getPackageInfo(targetContext.packageName, 0).versionName
+        awaitNode { it.description == "PT2VHF SDR Tool v$version" }
+        SystemClock.sleep(1_000)
+        screenshot("splash")
+        notes.add("OK | splash | versão $version")
+    }
+
     private fun verifyLauncherName() {
         val packages = targetContext.packageManager
         val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(targetContext.packageName)
@@ -75,7 +84,6 @@ class ReceiverGestureVerification : Instrumentation() {
         clickDialog(name)
     }
 
-    /** Sem driver, sem dongle e sem servidor: o script desativa o driver de teste antes deste cenário. */
     private fun verifyMicrophone() {
         awaitText("Microfone  ▾")
         notes.add("OK | fonte padrão | microfone, sem SDR nem rtl_tcp")
@@ -211,8 +219,8 @@ class ReceiverGestureVerification : Instrumentation() {
     }
 
     private fun verifyUsb() {
-        awaitText("RTL-SDR USB  ▾")
-        notes.add("OK | fonte padrão | RTL-SDR USB, com o driver instalado")
+        awaitText("Microfone  ▾")
+        notes.add("OK | fonte padrão | microfone, com o driver instalado e nenhum dongle conectado")
         chooseSource("RTL-SDR por USB (OTG)")
         awaitText("Conecte o dongle com um cabo OTG e toque em Ligar.")
 
@@ -249,6 +257,12 @@ class ReceiverGestureVerification : Instrumentation() {
         awaitNode { it.text.startsWith("Nenhum dongle RTL-SDR encontrado.") }
         awaitText("DESLIGADO")
         notes.add("OK | sem dongle | orientação sobre OTG em português e receptor desligado")
+
+        runOnMainSync { activity.finish() }
+        waitForIdleSync()
+        activity = open()
+        awaitText("Microfone  ▾")
+        notes.add("OK | reabrir sem dongle | volta ao microfone, mesmo com o USB escolhido da última vez")
     }
 
     private fun selectFrequency(mhz: String) {
@@ -368,10 +382,18 @@ class ReceiverGestureVerification : Instrumentation() {
         notes.add("OK | tocar em resultado do scanner | VFO em ${tuned.text}")
 
         sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        dialogNodes { it.text?.toString() == "Sair do SDR?" }
+        screenshot("sair")
+        clickDialog("Cancelar")
+        awaitText("RECEBENDO")
+        notes.add("OK | cancelar a saída | a recepção continua")
+        sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        clickDialog("Sair")
         awaitClosed()
         notes.add("OK | Voltar durante a recepção | app encerrado e fora dos recentes")
         activity = open()
         tap(awaitNode { it.description == "Fechar o app" })
+        clickDialog("Sair")
         awaitClosed()
         notes.add("OK | botão ✕ | app encerrado e fora dos recentes")
     }

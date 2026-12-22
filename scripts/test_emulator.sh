@@ -7,14 +7,8 @@ mkdir -p "$out"
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 
-# Só o root do emulador pode desativar o driver de teste, para simular um celular sem SDR.
-adb root
-adb wait-for-device
-driver="$app.test/io.github.alexpmr.sdrandroid.FakeDriverActivity"
-
 failed=0
 for scenario in receiver usb mic; do
-  if [ "$scenario" = mic ]; then adb shell pm disable "$driver"; else adb shell pm enable "$driver"; fi
   adb shell pm clear "$app" > /dev/null
   adb logcat -c || true
   adb shell am instrument -w -r -e scenario "$scenario" \

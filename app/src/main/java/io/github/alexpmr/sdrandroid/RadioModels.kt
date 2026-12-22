@@ -62,11 +62,15 @@ internal enum class SpectrumScale(
 
 internal enum class SourceKind { MICROPHONE, SIMULATOR, USB, RTL_TCP }
 
-/** Respeita a escolha salva. Sem ela, usa o servidor já configurado, o SDR do aparelho ou o microfone. */
-internal fun chooseSource(saved: SourceKind?, endpoint: Endpoint?, sdrPresent: Boolean): SourceKind = when {
-    saved != null && (saved != SourceKind.RTL_TCP || endpoint != null) -> saved
+/**
+ * Fonte ao abrir o app. A escolha salva só vale se ainda puder funcionar; sem ela, usa o SDR conectado,
+ * o servidor já configurado ou, na falta dos dois, o microfone.
+ */
+internal fun chooseSource(saved: SourceKind?, endpoint: Endpoint?, sdrConnected: Boolean): SourceKind = when {
+    saved == SourceKind.MICROPHONE || saved == SourceKind.SIMULATOR -> saved
+    saved == SourceKind.RTL_TCP && endpoint != null -> saved
+    sdrConnected -> SourceKind.USB
     endpoint != null -> SourceKind.RTL_TCP
-    sdrPresent -> SourceKind.USB
     else -> SourceKind.MICROPHONE
 }
 

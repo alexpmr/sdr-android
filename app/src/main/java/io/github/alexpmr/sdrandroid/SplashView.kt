@@ -12,12 +12,13 @@ internal const val SPLASH_MUTED = 0xFFB4C7E5.toInt()
 internal class SplashView(context: Context) : View(context) {
     private val artwork = requireNotNull(context.getDrawable(R.drawable.splash_art))
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val version = "v" + context.packageManager.getPackageInfo(context.packageName, 0).versionName
     private val barRadius = context.dp(2).toFloat()
     private var progress = 0f
 
     init {
         setBackgroundResource(R.color.launch_background)
-        contentDescription = context.getString(R.string.app_name)
+        contentDescription = "${context.getString(R.string.app_name)} $version"
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
     }
 
@@ -60,6 +61,11 @@ internal class SplashView(context: Context) : View(context) {
         canvas.drawRoundRect(left, top, left + barWidth, bottom, barRadius, barRadius, paint)
         paint.color = 0xFF05C9F7.toInt()
         canvas.drawRoundRect(left, top, left + barWidth * progress, bottom, barRadius, barRadius, paint)
+
+        paint.color = SPLASH_MUTED
+        paint.textAlign = Paint.Align.CENTER
+        paint.textSize = 13 * resources.displayMetrics.scaledDensity
+        canvas.drawText(version, bounds.exactCenterX(), bottom + context.dp(8) - paint.ascent(), paint)
     }
 }
 

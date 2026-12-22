@@ -2,6 +2,7 @@ package io.github.alexpmr.sdrandroid
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -20,6 +21,7 @@ class MainActivity : Activity() {
     private var runningSince: Long? = null
     private var imageToSave: Bitmap? = null
     private var driverResult: (() -> Unit)? = null
+    private var exitDialog: AlertDialog? = null
     private val usbDriver = UsbDriverLauncher(
         this,
         onOpened = { session -> receiver?.usbOpened(session) ?: UsbDriverSource(session).close() },
@@ -52,7 +54,7 @@ class MainActivity : Activity() {
             window.setDecorFitsSystemWindows(false)
         }
         if (Build.VERSION.SDK_INT >= 33) {
-            onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, ::close)
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, ::confirmExit)
         }
 
         usbDriver.restore(savedInstanceState)
@@ -67,8 +69,17 @@ class MainActivity : Activity() {
         }
     }
 
+    fun confirmExit() {
+        if (exitDialog?.isShowing == true || isFinishing) return
+        exitDialog = AlertDialog.Builder(this).setTitle("Sair do SDR?")
+            .setMessage("A recepção será encerrada e o app será fechado.")
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Sair") { _, _ -> close() }
+            .show()
+    }
+
     /** Encerra a recepção e tira o app dos recentes. Desde o Android 12, o Voltar padrão só o minimiza. */
-    fun close() {
+    private fun close() {
         receiver?.stop()
         receiver?.sstv?.stop()
         finishAndRemoveTask()
@@ -76,7 +87,7 @@ class MainActivity : Activity() {
 
     @Deprecated("Até o Android 12L; depois vale o OnBackInvokedDispatcher")
     @Suppress("DEPRECATION")
-    override fun onBackPressed() = close()
+    override fun onBackPressed() = confirmExit()
 
     override fun onResume() {
         super.onResume()
@@ -87,7 +98,7 @@ class MainActivity : Activity() {
         receiver?.refreshDefaultSource()
     }
 
-    internal fun hasSdr() = usbDriver.hasSdr()
+    internal fun sdrConnected() = usbDriver.sdrConnected()
 
     internal fun requestUsb(center: Long) = usbDriver.request(center)
 
@@ -107,6 +118,11 @@ class MainActivity : Activity() {
     private fun visibleDuration(): Long {
         val started = runningSince ?: return elapsed
         return (elapsed + SystemClock.uptimeMillis() - started).coerceAtMost(SPLASH_DURATION)
+    }
+
+    override fun onDestroy() {
+        exitDialog?.dismiss()
+        super.onDestroy()
     }
 
     override fun onStop() {
