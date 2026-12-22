@@ -22,6 +22,8 @@ class MainActivity : Activity() {
     private var imageToSave: Bitmap? = null
     private var driverResult: (() -> Unit)? = null
     private var exitDialog: AlertDialog? = null
+    private var resumed = false
+    private lateinit var update: PlayUpdate
     private val usbDriver = UsbDriverLauncher(
         this,
         onOpened = { session -> receiver?.usbOpened(session) ?: UsbDriverSource(session).close() },
@@ -57,6 +59,7 @@ class MainActivity : Activity() {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, ::confirmExit)
         }
 
+        update = PlayUpdate(this) { resumed && !isFinishing && receiver?.isBusy() != true }
         usbDriver.restore(savedInstanceState)
         elapsed = savedInstanceState?.getLong(ELAPSED_KEY) ?: 0L
         if (elapsed >= SPLASH_DURATION) {
@@ -91,18 +94,23 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        resumed = true
         splash?.postOnAnimation(updateSplash)
         // O Android 15 só concede o foco de áudio ao app que já está em primeiro plano.
         driverResult?.invoke()
         driverResult = null
         receiver?.refreshDefaultSource()
+        update.check()
     }
+
+    internal fun updateAnswered(resultCode: Int) = update.handleResult(resultCode)
 
     internal fun sdrConnected() = usbDriver.sdrConnected()
 
     internal fun requestUsb(center: Long) = usbDriver.request(center)
 
     override fun onPause() {
+        resumed = false
         splash?.removeCallbacks(updateSplash)
         elapsed = visibleDuration()
         runningSince = null
@@ -179,6 +187,10 @@ class MainActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == UsbDriverLauncher.REQUEST) {
             driverResult = { usbDriver.handleResult(resultCode, data) }
+            return
+        }
+        if (requestCode == PlayUpdate.REQUEST) {
+            updateAnswered(resultCode)
             return
         }
         val uri = data?.data

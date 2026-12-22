@@ -18,6 +18,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.TextView
+import com.google.android.play.core.appupdate.testing.FakeAppUpdateManager
 import java.io.File
 import kotlin.math.PI
 import kotlin.math.abs
@@ -40,6 +41,10 @@ class ReceiverGestureVerification : Instrumentation() {
     override fun onStart() {
         val results = Bundle()
         val success = runCatching {
+            if (scenario == "update") {
+                verifyUpdate()
+                return@runCatching
+            }
             activity = open()
             if (scenario == "receiver") verifySplash()
             verifyLauncherName()
@@ -77,6 +82,55 @@ class ReceiverGestureVerification : Instrumentation() {
         check(name == "SDR" && app == "SDR") { "Nome no aparelho: $name / $app" }
         awaitText("PT2VHF SDR Tool")
         notes.add("OK | nome | SDR embaixo do ícone e PT2VHF SDR Tool dentro do app")
+    }
+
+    private fun verifyUpdate() {
+        val play = FakeAppUpdateManager(targetContext)
+        PlayUpdate.createManager = { play }
+        activity = open()
+        awaitText("Ligar")
+        check(!play.isImmediateFlowVisible) { "Atualização oferecida sem versão nova" }
+        notes.add("OK | sem versão nova | o app abre normalmente")
+
+        play.setUpdateAvailable(Int.MAX_VALUE)
+        chooseSource("Simulador")
+        tap(awaitText("Ligar"))
+        awaitText("RECEBENDO")
+        returnToApp()
+        check(!play.isImmediateFlowVisible) { "A atualização interrompeu a recepção" }
+        notes.add("OK | durante a recepção | nenhuma interrupção")
+        runOnMainSync { activity.finish() }
+        waitForIdleSync()
+
+        activity = open()
+        awaitUpdateFlow(play)
+        notes.add("OK | versão nova no Google Play | oferecida ao abrir o app")
+        play.userRejectsUpdate()
+        runOnMainSync { (activity as MainActivity).updateAnswered(Activity.RESULT_CANCELED) }
+        returnToApp()
+        check(!play.isImmediateFlowVisible) { "Insistiu depois da recusa" }
+        awaitText("Ligar")
+        runOnMainSync { activity.finish() }
+        waitForIdleSync()
+        activity = open()
+        awaitUpdateFlow(play)
+        notes.add("OK | recusar a atualização | o app segue e só pergunta na próxima abertura")
+    }
+
+    private fun returnToApp() {
+        runOnMainSync {
+            callActivityOnPause(activity)
+            callActivityOnResume(activity)
+        }
+        SystemClock.sleep(1_000)
+    }
+
+    private fun awaitUpdateFlow(play: FakeAppUpdateManager) {
+        val deadline = SystemClock.uptimeMillis() + 10_000
+        while (!play.isImmediateFlowVisible) {
+            check(SystemClock.uptimeMillis() < deadline) { "A atualização não foi oferecida" }
+            SystemClock.sleep(100)
+        }
     }
 
     private fun chooseSource(name: String) {

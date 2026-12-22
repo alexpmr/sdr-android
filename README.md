@@ -14,6 +14,7 @@ A versão em desenvolvimento é **0.6.2-alpha**. Consulte o [histórico de vers�
 - A pinça amplia o espectro e o waterfall juntos. Com zoom, arraste na horizontal para percorrer a faixa de IQ recebida. **Zoom** restaura a visão completa.
 - **Scanner** atualiza os sinais encontrados na janela visível. Toque em um resultado para sintonizá-lo. **Auto sintonia** seleciona uma portadora perto do VFO ou o sinal mais forte da janela. O ajuste fino de USB e LSB é feito pelo VFO.
 - O nível do canal é relativo em dBFS. **SQL** regula o squelch. A recepção é encerrada ao sair da tela do app e pode ser ligada novamente. O **✕** no topo ou o Voltar do Android fecham o app, depois de uma confirmação; o gesto de ir para a tela inicial apenas o minimiza.
+- Ao abrir, o app instalado pelo Google Play verifica se há versão nova e oferece a atualização. APK instalado à mão não recebe esse aviso.
 
 A importação de WAV IQ e as memórias fazem parte dos próximos marcos.
 

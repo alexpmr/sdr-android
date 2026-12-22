@@ -31,6 +31,7 @@ O aplicativo apenas recebe. Respeite a legislação do seu país sobre a escuta 
 
 ## Notas da versão 0.6.2-alpha (máximo de 500 caracteres)
 
+• Ao abrir, o app oferece a versão nova pelo Google Play.
 • A tela de abertura mostra a versão do app.
 • O app pede confirmação e fecha de verdade pelo Voltar ou pelo novo botão ✕.
 • O microfone é a fonte inicial quando não há SDR conectado nem rtl_tcp configurado: espectro e waterfall do áudio de 0 a 24 kHz.

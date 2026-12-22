@@ -2,6 +2,7 @@
 
 ## 0.6.2-alpha
 
+- Atualização pelo Google Play ao abrir o app: se houver versão nova, o Play a oferece e instala ali mesmo. Não interrompe a recepção e, se recusada, só volta na próxima abertura.
 - Versão exibida na tela de abertura.
 - Confirmação antes de sair, pelo Voltar ou pelo **✕**.
 - Microfone como fonte ao abrir sempre que não houver SDR conectado nem servidor `rtl_tcp` configurado, mesmo com o driver instalado ou com o USB escolhido da última vez.

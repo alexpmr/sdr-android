@@ -199,6 +199,8 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         updateTuner()
     }
 
+    fun isBusy() = engine != null || sstv.isRunning()
+
     fun stop(reason: String? = null) {
         val running = engine ?: return
         session++
