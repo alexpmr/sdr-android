@@ -7,6 +7,7 @@ class VerificationTest {
     @Test fun receiver() = run("ReceiverVerificationKt", "--extended")
     @Test fun sstv() = run("SstvVerificationKt")
     @Test fun usbDriver() = run("UsbDriverVerificationKt")
+    @Test fun tuner() = run("TunerVerificationKt")
     @Test fun audio() = run("AudioVerificationKt")
 
     private fun run(suite: String, vararg args: String) {

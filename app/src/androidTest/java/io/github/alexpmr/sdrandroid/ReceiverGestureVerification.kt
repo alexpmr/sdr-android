@@ -50,6 +50,7 @@ class ReceiverGestureVerification : Instrumentation() {
             verifyLauncherName()
             when (scenario) {
                 "mic" -> verifyMicrophone()
+                "tuner" -> verifyTuner()
                 "sstv" -> verifySstv()
                 "usb" -> verifyUsb()
                 else -> verifyReceiver()
@@ -82,6 +83,118 @@ class ReceiverGestureVerification : Instrumentation() {
         check(name == "SDR" && app == "SDR") { "Nome no aparelho: $name / $app" }
         awaitText("PT2VHF SDR Tool")
         notes.add("OK | nome | SDR embaixo do ícone e PT2VHF SDR Tool dentro do app")
+    }
+
+    private fun verifyTuner() {
+        chooseSource("Simulador")
+        tap(awaitText("Ligar"))
+        awaitText("RECEBENDO")
+        awaitText("Filtro 14 kHz")
+        awaitText("Passo 5 kHz")
+
+        press("FM")
+        awaitFrequency { it == 98_100_000L }
+        awaitText("Filtro 180 kHz")
+        awaitText("Passo 100 kHz")
+        awaitLevel { it > -30 }
+        tap(awaitNode { it.description == "Aumentar frequência" })
+        awaitFrequency { it == 98_200_000L }
+        press("2 m")
+        awaitFrequency { it == 145_430_000L }
+        awaitText("Filtro 14 kHz")
+        press("FM")
+        awaitFrequency { it == 98_200_000L }
+        press("FM")
+        awaitFrequency { it == 98_100_000L }
+        SystemClock.sleep(3_000)
+        screenshot("bandas")
+        press("40 m")
+        awaitFrequency { it == 7_100_000L }
+        awaitText("Filtro 2,72 kHz")
+        press("Aviação")
+        awaitFrequency { it == 121_500_000L }
+        repeat(3) { tap(awaitNode { it.description == "Aumentar frequência" }) }
+        awaitFrequency { it == 121_525_000L }
+        press("2 m")
+        awaitFrequency { it == 145_430_000L }
+        notes.add("OK | bandas | FM, 40 m, aviação e 2 m com modo, filtro e passo próprios, e a última frequência de cada uma")
+
+        press("USB")
+        tap(awaitText("Filtro 2,72 kHz"))
+        clickDialog("1,8 kHz")
+        awaitText("Filtro 1,8 kHz")
+        press("RAW")
+        awaitText("Filtro 24 kHz")
+        press("DSB")
+        awaitText("Filtro 6 kHz")
+        awaitText("RECEBENDO")
+        press("USB")
+        awaitText("Filtro 1,8 kHz")
+        notes.add("OK | modos e filtro | RAW, DSB e largura de USB lembrada ao trocar de modo")
+
+        tap(awaitText("Passo 100 Hz"))
+        clickDialog("1 kHz")
+        tap(awaitNode { it.description == "Aumentar frequência" })
+        awaitFrequency { it == 145_431_000L }
+        notes.add("OK | passo | escolha de 1 kHz aplicada ao botão +")
+
+        tap(awaitText("VFO A"))
+        awaitText("VFO B")
+        awaitFrequency { it == 146_520_000L }
+        awaitText("Filtro 14 kHz")
+        tap(awaitText("VFO B"))
+        awaitText("VFO A")
+        awaitFrequency { it == 145_431_000L }
+        awaitText("Filtro 1,8 kHz")
+        notes.add("OK | VFO A e B | frequência, modo e filtro próprios")
+
+        tap(awaitText("Memórias"))
+        dialogNodes { it.text?.startsWith("APRS Brasil") == true }
+        screenshot("memorias")
+        clickDialog("APRS Brasil\n145,5700 MHz  ·  NFM")
+        awaitFrequency { it == 145_570_000L }
+        selectFrequency("146,970")
+        tap(awaitText("Memórias"))
+        pressDialog("Salvar atual")
+        setDialogField(0, "Repetidora; teste")
+        clickDialog("Salvar")
+        runOnMainSync { activity.finish() }
+        waitForIdleSync()
+        activity = open()
+        awaitFrequency { it == 146_970_000L }
+        awaitText("Passo 1 kHz")
+        tap(awaitText("Memórias"))
+        pressDialog("Excluir")
+        dialogNodes { it.text?.toString() == "Excluir memórias" }
+        pressDialog("Repetidora; teste  ·  146,9700")
+        clickDialog("Excluir")
+        tap(awaitText("Memórias"))
+        dialogNodes { it.text?.startsWith("APRS Brasil") == true }
+        check(uiAutomation.rootInActiveWindow.findAccessibilityNodeInfosByText("Repetidora").isEmpty())
+        clickDialog("Fechar")
+        notes.add("OK | memórias | sintonizar, salvar, manter ao reabrir e excluir")
+    }
+
+    /** Aciona um botão mesmo que esteja fora da parte visível de uma lista horizontal. */
+    private fun press(text: String) {
+        var pressed = false
+        runOnMainSync {
+            fun visit(view: View): Boolean = when {
+                !view.isShown -> false
+                view is TextView && view.text.toString() == text -> view.performClick()
+                view is ViewGroup -> (0 until view.childCount).any { visit(view.getChildAt(it)) }
+                else -> false
+            }
+            pressed = visit(activity.window.decorView)
+        }
+        check(pressed) { "Botão $text não encontrado" }
+    }
+
+    private fun pressDialog(text: String) {
+        val node = dialogNodes { it.text?.toString()?.equals(text, ignoreCase = true) == true }.first()
+        fun click(target: AccessibilityNodeInfo?): Boolean =
+            target != null && (target.isClickable && target.performAction(AccessibilityNodeInfo.ACTION_CLICK) || click(target.parent))
+        check(click(node)) { "Não foi possível selecionar $text." }
     }
 
     private fun verifyUpdate() {
@@ -166,7 +279,7 @@ class ReceiverGestureVerification : Instrumentation() {
         tap(awaitText("Ligar"))
         awaitNode { it.text.endsWith("pico 1.500 Hz") }
         val plot = awaitNode { it.description.endsWith("Faixa visível de 0 a 24.000 Hz.") }
-        check(snapshotNow().none { it.text in listOf("NFM", "Volume", "Sinais do simulador") || it.text.startsWith("SQL") })
+        check(snapshotNow().none { it.text in listOf("NFM", "2 m", "VFO A", "Memórias", "Volume", "Sinais do simulador") || it.text.startsWith("SQL") })
         notes.add("OK | espectro de áudio | 0 a 24.000 Hz, pico em 1.500 Hz, controles de rádio ocultos")
 
         tapAt(plot.bounds.centerX().toFloat(), plot.bounds.centerY().toFloat())

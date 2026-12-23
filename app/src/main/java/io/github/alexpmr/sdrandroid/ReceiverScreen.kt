@@ -27,16 +27,27 @@ import java.io.Closeable
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(activity) {
     private val prefs = activity.getSharedPreferences("receiver", Context.MODE_PRIVATE)
-    private var tuning = Tuning(
-        frequency = prefs.getLong("frequency", DEMO_PRESETS.first().frequency)
-            .coerceIn(MIN_FREQUENCY, MAX_FREQUENCY),
-        mode = RadioMode.entries.firstOrNull { it.name == prefs.getString("mode", null) } ?: RadioMode.NFM,
-        volume = prefs.getFloat("volume", 0.55f).coerceIn(0f, 1f),
-        squelch = prefs.getFloat("squelch", -999f).takeIf { it in -90f..-20f }
-    )
+    private var tuning = (RadioMode.entries.firstOrNull { it.name == prefs.getString("mode", null) } ?: RadioMode.NFM)
+        .let { mode ->
+            Tuning(
+                frequency = prefs.getLong("frequency", DEMO_PRESETS.first().frequency)
+                    .coerceIn(MIN_FREQUENCY, MAX_FREQUENCY),
+                mode = mode,
+                volume = prefs.getFloat("volume", 0.55f).coerceIn(0f, 1f),
+                squelch = prefs.getFloat("squelch", -999f).takeIf { it in -90f..-20f },
+                width = savedWidth(mode)
+            )
+        }
+    private var chosenStep = prefs.getLong("step", 0).takeIf { it in STEPS }
+    private val currentStep get() = chosenStep ?: defaultStep(tuning)
+    private var onVfoB = prefs.getBoolean("vfo.b", false)
+    private var otherVfo = prefs.getString("vfo.other", null)?.let(Memory::decode)
+        ?: Memory("", 146_520_000, RadioMode.NFM)
+    private var memories = prefs.getString("memories", null)?.let(Memory::decodeAll) ?: DEFAULT_MEMORIES
     private var endpoint = prefs.getString("tcp.host", null)?.let { Endpoint(it, prefs.getInt("tcp.port", 1234)) }
     private var source = chooseSource(savedSource(), endpoint, activity.sdrConnected())
     private var picked = false
@@ -94,13 +105,29 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         }, spaced(5))
     }
     private val modeButtons = RadioMode.entries.associateWith { mode ->
-        control(mode.label) { changeTuning(tuning.copy(mode = mode)) }
+        control(mode.label) { recall(tuning.frequency, mode) }
     }
     private val modes = horizontalScroll {
         for (button in modeButtons.values) {
             addView(button, LinearLayout.LayoutParams(-2, dp(41)).apply { marginEnd = dp(5) })
         }
     }
+    private val bandButtons = BANDS.associateWith { band -> control(band.name) { selectBand(band) } }
+    private val bands = horizontalScroll {
+        for (button in bandButtons.values) {
+            addView(button, LinearLayout.LayoutParams(-2, dp(41)).apply { marginEnd = dp(5) })
+        }
+    }
+    private var shownBand: Band? = null
+    private val vfoButton = compact { swapVfo() }
+    private val widthButton = compact { showWidthPicker() }
+    private val stepButton = compact { showStepPicker() }
+    private val tunerOptions = row {
+        addView(vfoButton, LinearLayout.LayoutParams(0, dp(41), 0.7f))
+        addView(widthButton, LinearLayout.LayoutParams(0, dp(41), 1.2f).apply { marginStart = dp(5) })
+        addView(stepButton, LinearLayout.LayoutParams(0, dp(41), 1.2f).apply { marginStart = dp(5) })
+    }
+    private val memoryButton = control("Memórias") { showMemories() }
     private val volume = row {
         addView(label("Volume", 13f, SPLASH_MUTED))
         addView(SeekBar(activity).apply {
@@ -121,7 +148,7 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
     private val presets = horizontalScroll {
         for (preset in DEMO_PRESETS) {
             addView(control(preset.name) {
-                changeTuning(tuning.copy(frequency = preset.frequency, mode = preset.mode))
+                recall(preset.frequency, preset.mode)
             }, LinearLayout.LayoutParams(-2, dp(42)).apply { marginEnd = dp(6) })
         }
     }
@@ -150,13 +177,16 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
             addView(powerButton, LinearLayout.LayoutParams(dp(108), dp(46)).apply { marginStart = dp(8) })
         }, spaced(13))
         content.addView(message, spaced(8))
-        content.addView(control("SSTV RX") {
-            if (sstv.visibility == VISIBLE) {
-                sstv.stop()
-                sstv.visibility = GONE
-            } else {
-                sstv.visibility = VISIBLE
-            }
+        content.addView(row {
+            addView(control("SSTV RX") {
+                if (sstv.visibility == VISIBLE) {
+                    sstv.stop()
+                    sstv.visibility = GONE
+                } else {
+                    sstv.visibility = VISIBLE
+                }
+            }, LinearLayout.LayoutParams(0, dp(42), 1f))
+            addView(memoryButton, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginStart = dp(8) })
         }, spaced(8))
         content.addView(sstv, spaced(7))
 
@@ -171,7 +201,9 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
                 addView(control("+") { step(1) }.apply { contentDescription = "Aumentar frequência" },
                     LinearLayout.LayoutParams(dp(44), dp(48)))
             })
-            addView(modes, spaced(3))
+            addView(bands, spaced(3))
+            addView(modes, spaced(5))
+            addView(tunerOptions, spaced(5))
         }
         content.addView(tuner, spaced(13))
 
@@ -388,7 +420,7 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         presetsTitle.visibility = if (source == SourceKind.SIMULATOR) VISIBLE else GONE
         presets.visibility = presetsTitle.visibility
         val radio = if (scale == SpectrumScale.RF) VISIBLE else GONE
-        for (view in listOf(modes, squelch, volume)) view.visibility = radio
+        for (view in listOf(bands, modes, tunerOptions, memoryButton, squelch, volume)) view.visibility = radio
         autoButton.text = if (scale == SpectrumScale.RF) "Auto sintonia" else "Ir ao pico"
         signal.text = levelText(null)
     }
@@ -481,7 +513,7 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
 
     private fun step(direction: Int) {
         if (scale == SpectrumScale.AUDIO) moveTo(audioMarker + direction * AUDIO_STEP)
-        else moveTo(tuning.frequency + direction * tuning.mode.step)
+        else moveTo(stepFrequency(tuning.frequency, currentStep, direction))
     }
 
     /** Sintoniza o rádio ou, na análise de áudio, posiciona o marcador. */
@@ -495,12 +527,117 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         }
     }
 
+    private fun savedWidth(mode: RadioMode): Int =
+        prefs.getInt("width.${mode.name}", mode.defaultWidth).takeIf { it in mode.widths } ?: mode.defaultWidth
+
+    private fun recall(frequency: Long, mode: RadioMode, width: Int = savedWidth(mode)) =
+        changeTuning(tuning.copy(frequency = frequency, mode = mode, width = width))
+
+    private fun current(name: String = "") = Memory(name, tuning.frequency, tuning.mode, tuning.width)
+
+    private fun recall(memory: Memory) =
+        recall(memory.frequency, memory.mode, memory.width ?: savedWidth(memory.mode))
+
+    /** Volta à última frequência usada na banda. Tocar na banda atual leva ao ponto de partida dela. */
+    private fun selectBand(band: Band) {
+        val last = prefs.getString("band.${band.name}", null)?.let(Memory::decode)
+            ?.takeIf { it.frequency in band.range && band != bandFor(tuning.frequency) }
+        recall(last ?: Memory("", band.start, band.mode))
+    }
+
+    private fun swapVfo() {
+        val previous = current()
+        val next = otherVfo
+        otherVfo = previous
+        onVfoB = !onVfoB
+        prefs.edit().putString("vfo.other", previous.encode()).putBoolean("vfo.b", onVfoB).apply()
+        recall(next)
+        updateTuner()
+    }
+
+    private fun showWidthPicker() {
+        val widths = tuning.mode.widths
+        AlertDialog.Builder(activity).setTitle("Largura do filtro em ${tuning.mode.label}")
+            .setSingleChoiceItems(widths.map { hertz(it.toLong()) }.toTypedArray(), widths.indexOf(tuning.width)) { dialog, which ->
+                prefs.edit().putInt("width.${tuning.mode.name}", widths[which]).apply()
+                changeTuning(tuning.copy(width = widths[which]))
+                dialog.dismiss()
+            }.setNegativeButton("Cancelar", null).show()
+    }
+
+    private fun showStepPicker() {
+        val steps = listOf<Long?>(null) + STEPS
+        AlertDialog.Builder(activity).setTitle("Passo de sintonia")
+            .setSingleChoiceItems(
+                steps.map { if (it == null) "Automático (${hertz(defaultStep(tuning))})" else hertz(it) }.toTypedArray(),
+                steps.indexOf(chosenStep)
+            ) { dialog, which ->
+                chosenStep = steps[which]
+                prefs.edit().putLong("step", chosenStep ?: 0).apply()
+                updateTuner()
+                dialog.dismiss()
+            }.setNegativeButton("Cancelar", null).show()
+    }
+
+    private fun showMemories() {
+        val sorted = memories.sortedBy { it.frequency }
+        AlertDialog.Builder(activity).setTitle(if (sorted.isEmpty()) "Nenhuma memória salva" else "Memórias")
+            .setItems(sorted.map { "${it.name}\n${mhz(it.frequency, 4)} MHz  ·  ${it.mode.label}" }.toTypedArray()) { _, which ->
+                recall(sorted[which])
+            }
+            .setPositiveButton("Salvar atual") { _, _ -> showMemoryInput() }
+            .setNeutralButton("Excluir") { _, _ -> showMemoryRemoval(sorted) }
+            .setNegativeButton("Fechar", null).show()
+    }
+
+    private fun showMemoryInput() {
+        val memory = current()
+        val input = EditText(activity).apply {
+            hint = "Nome da memória"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            isSingleLine = true
+        }
+        val field = FrameLayout(activity).apply {
+            setPadding(dp(24), 0, dp(24), 0)
+            addView(input, LayoutParams(-1, -2))
+        }
+        AlertDialog.Builder(activity).setTitle("Salvar ${mhz(memory.frequency, 4)} MHz em ${memory.mode.label}").setView(field)
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Salvar") { _, _ ->
+                val name = input.text.toString().trim().ifEmpty { bandFor(memory.frequency)?.name ?: "Sem nome" }
+                saveMemories(memories + memory.copy(name = name))
+            }.show()
+    }
+
+    private fun showMemoryRemoval(listed: List<Memory>) {
+        val marked = BooleanArray(listed.size)
+        AlertDialog.Builder(activity).setTitle("Excluir memórias")
+            .setMultiChoiceItems(
+                listed.map { "${it.name}  ·  ${mhz(it.frequency, 4)}" }.toTypedArray(), marked
+            ) { _, which, checked -> marked[which] = checked }
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Excluir") { _, _ -> saveMemories(listed.filterIndexed { index, _ -> !marked[index] }) }
+            .show()
+    }
+
+    private fun saveMemories(value: List<Memory>) {
+        memories = value
+        prefs.edit().putString("memories", value.joinToString("\n") { it.encode() }).apply()
+    }
+
     private fun changeTuning(value: Tuning) {
         if (value == tuning) return
+        val previous = current()
         tuning = value
         (engine as? ReceiverEngine)?.tuning = value
         prefs.edit().putLong("frequency", value.frequency).putString("mode", value.mode.name)
-            .putFloat("volume", value.volume).putFloat("squelch", value.squelch ?: -999f).apply()
+            .putFloat("volume", value.volume).putFloat("squelch", value.squelch ?: -999f)
+            .apply {
+                for (memory in listOf(previous, current())) {
+                    bandFor(memory.frequency)?.let { putString("band.${it.name}", memory.encode()) }
+                }
+            }
+            .apply()
         updateTuner()
     }
 
@@ -510,17 +647,28 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         frequency.text = display
         frequency.contentDescription = "Ajustar frequência. $display"
         squelch.text = tuning.squelch?.let { "SQL  ${it.toInt()}" } ?: "SQL  aberto"
-        for ((mode, button) in modeButtons) {
-            val active = mode == tuning.mode
-            button.background = controlBackground(if (active) ACCENT else CONTROL)
-            button.setTextColor(if (active) 0xFF062132.toInt() else SPLASH_WHITE)
-            button.isSelected = active
+        for ((mode, button) in modeButtons) highlight(button, mode == tuning.mode)
+        val band = bandFor(tuning.frequency)
+        for ((option, button) in bandButtons) highlight(button, option == band)
+        if (band != shownBand) {
+            shownBand = band
+            bandButtons[band]?.let { button ->
+                bands.post { bands.smoothScrollTo(button.left - (bands.width - button.width) / 2, 0) }
+            }
         }
+        vfoButton.text = if (onVfoB) "VFO B" else "VFO A"
+        vfoButton.contentDescription = "${vfoButton.text}. Trocar para ${mhz(otherVfo.frequency, 4)} MHz"
+        widthButton.text = "Filtro ${hertz(tuning.width.toLong())}"
+        stepButton.text = "Passo ${hertz(currentStep)}"
         val autoAvailable = audio || tuning.mode != RadioMode.USB && tuning.mode != RadioMode.LSB
         autoButton.isEnabled = autoAvailable
         autoButton.alpha = if (autoAvailable) 1f else 0.5f
-        if (audio) plot.setMarker(audioMarker, 0..0, AUDIO_STEP)
-        else plot.setMarker(tuning.frequency, tuning.mode.low..tuning.mode.high, tuning.mode.step)
+        if (audio) plot.setMarker(audioMarker, 0..0) { (it / AUDIO_STEP).roundToLong() * AUDIO_STEP }
+        else {
+            val step = currentStep
+            val mode = tuning.mode
+            plot.setMarker(tuning.frequency, tuning.passband) { snapFrequency(it, step, mode) }
+        }
         refreshScanner(force = true)
     }
 
@@ -584,7 +732,7 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
     }
 
     private fun signals(): List<SignalHit> = plot.signals(
-        if (scale == SpectrumScale.AUDIO) AUDIO_TONE_WIDTH else tuning.mode.high - tuning.mode.low
+        if (scale == SpectrumScale.AUDIO) AUDIO_TONE_WIDTH else tuning.width
     )
 
     private fun frequencyOf(hit: SignalHit): Long =
@@ -598,7 +746,7 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
             return
         }
         val hit = if (scale == SpectrumScale.AUDIO) signals().firstOrNull()
-            else SpectrumScanner.choose(signals(), tuning.frequency, window, tuning.mode)
+            else SpectrumScanner.choose(signals(), tuning.frequency, window, tuning.mode, tuning.width)
         if (hit == null) {
             showMessage("Nenhum sinal adequado nesta janela.")
             return
@@ -637,6 +785,18 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
             background = controlBackground(if (primary) ACCENT else CONTROL)
             setOnClickListener { action() }
         }
+
+    private fun compact(action: () -> Unit): TextView = control("", action = action).apply {
+        setPadding(dp(4), 0, dp(4), 0)
+        maxLines = 1
+        setAutoSizeTextTypeUniformWithConfiguration(10, 14, 1, TypedValue.COMPLEX_UNIT_SP)
+    }
+
+    private fun highlight(button: TextView, active: Boolean) {
+        button.background = controlBackground(if (active) ACCENT else CONTROL)
+        button.setTextColor(if (active) 0xFF062132.toInt() else SPLASH_WHITE)
+        button.isSelected = active
+    }
 
     private fun label(text: String, size: Float, color: Int, bold: Boolean = false) = TextView(activity).apply {
         this.text = text

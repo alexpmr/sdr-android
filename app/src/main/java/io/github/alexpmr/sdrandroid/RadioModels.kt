@@ -8,21 +8,41 @@ internal const val MIN_FREQUENCY = 100_000L
 internal const val MAX_FREQUENCY = 2_000_000_000L
 internal const val AUDIO_RATE = 48_000
 
-internal enum class RadioMode(val label: String, val step: Long, val low: Int, val high: Int) {
-    NFM("NFM", 5_000, -7_000, 7_000),
-    WFM("WFM", 100_000, -90_000, 90_000),
-    AM("AM", 1_000, -5_000, 5_000),
-    USB("USB", 100, 280, 3_000),
-    LSB("LSB", 100, -3_000, -280),
-    CW("CW", 100, -400, 400);
+internal enum class RadioMode(
+    val label: String,
+    val step: Long,
+    val low: Int,
+    val high: Int,
+    val widths: List<Int>
+) {
+    NFM("NFM", 5_000, -7_000, 7_000, listOf(8_000, 11_000, 14_000, 16_000)),
+    WFM("WFM", 100_000, -90_000, 90_000, listOf(120_000, 150_000, 180_000)),
+    AM("AM", 1_000, -5_000, 5_000, listOf(3_000, 6_000, 10_000, 12_000)),
+    USB("USB", 100, 280, 3_000, listOf(1_800, 2_400, 2_720, 3_000)),
+    LSB("LSB", 100, -3_000, -280, listOf(1_800, 2_400, 2_720, 3_000)),
+    CW("CW", 100, -400, 400, listOf(100, 250, 500, 800)),
+    DSB("DSB", 100, -3_000, 3_000, listOf(4_000, 6_000)),
+    RAW("RAW", 1_000, -12_000, 12_000, listOf(24_000));
+
+    val defaultWidth get() = high - low
+
+    /** Faixa do filtro em relação à portadora. USB e LSB crescem para longe dela. */
+    fun passband(width: Int = defaultWidth): IntRange = when (this) {
+        USB -> low..low + width
+        LSB -> high - width..high
+        else -> -width / 2..width / 2
+    }
 }
 
 internal data class Tuning(
     val frequency: Long = 145_430_000,
     val mode: RadioMode = RadioMode.NFM,
     val volume: Float = 0.55f,
-    val squelch: Float? = null
-)
+    val squelch: Float? = null,
+    val width: Int = mode.defaultWidth
+) {
+    val passband get() = mode.passband(width)
+}
 
 internal data class Preset(val name: String, val frequency: Long, val mode: RadioMode)
 
@@ -32,7 +52,8 @@ internal val DEMO_PRESETS = listOf(
     Preset("AM", 145_650_000, RadioMode.AM),
     Preset("USB", 145_250_000, RadioMode.USB),
     Preset("LSB", 145_305_000, RadioMode.LSB),
-    Preset("CW", 145_800_000, RadioMode.CW)
+    Preset("CW", 145_800_000, RadioMode.CW),
+    Preset("DSB", 145_720_000, RadioMode.DSB)
 )
 
 internal data class RadioFrame(

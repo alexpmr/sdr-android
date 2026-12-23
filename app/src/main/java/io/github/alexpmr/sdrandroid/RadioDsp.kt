@@ -8,14 +8,23 @@ import kotlin.math.log10
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-internal class ChannelDsp(rate: Int, offset: Long, private val mode: RadioMode) {
+internal class ChannelDsp(
+    rate: Int,
+    offset: Long,
+    private val mode: RadioMode,
+    width: Int = mode.defaultWidth
+) {
+    private val passband = mode.passband(if (mode == RadioMode.CW) mode.defaultWidth else width)
     private val oscillator = Oscillator(-offset.toDouble(), rate)
     private val front = if (rate == 240_000) null else ComplexFir(rate, rate / 240_000, -97_000, 97_000, 53)
     private val narrow = if (mode == RadioMode.WFM) null else ComplexFir(240_000, 5, -16_000, 16_000, 81)
     private val channel = ComplexFir(
-        if (mode == RadioMode.WFM) 240_000 else AUDIO_RATE, 1, mode.low, mode.high,
-        if (mode == RadioMode.CW) 241 else 81
+        if (mode == RadioMode.WFM) 240_000 else AUDIO_RATE, 1, passband.first, passband.last,
+        if (width < 10_000) 241 else 81
     )
+    // Um FIR estreito o bastante para CW custaria milhares de coeficientes.
+    private val cwFilter = if (mode == RadioMode.CW && width < mode.defaultWidth) NarrowLowPass(width / 2.0) else null
+    private val dsb = if (mode == RadioMode.DSB) DsbPhase() else null
     private val wfmAudio = if (mode == RadioMode.WFM) ComplexFir(240_000, 5, -15_000, 15_000, 81) else null
     private val bfo = Oscillator(750.0, AUDIO_RATE)
     private val deEmphasis = (1 - exp(-1.0 / (240_000 * 75e-6))).toFloat()
@@ -58,6 +67,11 @@ internal class ChannelDsp(rate: Int, offset: Long, private val mode: RadioMode) 
             channel.push(i, q)
             i = channel.i
             q = channel.q
+            if (cwFilter != null) {
+                cwFilter.push(i, q)
+                i = cwFilter.i
+                q = cwFilter.q
+            }
             power += i * i + q * q
             measured++
 
@@ -73,7 +87,8 @@ internal class ChannelDsp(rate: Int, offset: Long, private val mode: RadioMode) 
                     filter.i * 1.6f
                 }
                 RadioMode.AM -> sqrt(i * i + q * q) * 2.8f
-                RadioMode.USB, RadioMode.LSB -> i * 2.4f
+                RadioMode.USB, RadioMode.LSB, RadioMode.RAW -> i * 2.4f
+                RadioMode.DSB -> checkNotNull(dsb).demodulate(i, q) * 2.4f
                 RadioMode.CW -> {
                     val tone = (i * bfo.i - q * bfo.q).toFloat() * 1.4f
                     bfo.step()
@@ -93,6 +108,102 @@ internal class ChannelDsp(rate: Int, offset: Long, private val mode: RadioMode) 
         previousI = i
         previousQ = q
         return (angle * rate / (2.0 * PI * deviation)).toFloat().coerceIn(-2f, 2f)
+    }
+}
+
+/** Passa-baixas Butterworth de 4ª ordem aplicado a I e Q. */
+private class NarrowLowPass(cutoff: Double) {
+    private val sections = listOf(0.5411961, 1.3065630).map { Section(cutoff, it) }
+    var i = 0f
+        private set
+    var q = 0f
+        private set
+
+    fun push(valueI: Float, valueQ: Float) {
+        var a = valueI.toDouble()
+        var b = valueQ.toDouble()
+        for (section in sections) {
+            section.push(a, b)
+            a = section.i
+            b = section.q
+        }
+        i = a.toFloat()
+        q = b.toFloat()
+    }
+
+    private class Section(cutoff: Double, quality: Double) {
+        private val omega = 2 * PI * cutoff / AUDIO_RATE
+        private val alpha = sin(omega) / (2 * quality)
+        private val b0 = (1 - cos(omega)) / 2 / (1 + alpha)
+        private val a1 = -2 * cos(omega) / (1 + alpha)
+        private val a2 = (1 - alpha) / (1 + alpha)
+        private var i1 = 0.0
+        private var i2 = 0.0
+        private var q1 = 0.0
+        private var q2 = 0.0
+        var i = 0.0
+            private set
+        var q = 0.0
+            private set
+
+        fun push(x: Double, y: Double) {
+            i = b0 * x + i1
+            i1 = 2 * b0 * x - a1 * i + i2
+            i2 = b0 * x - a2 * i
+            q = b0 * y + q1
+            q1 = 2 * b0 * y - a1 * q + q2
+            q2 = b0 * y - a2 * q
+        }
+    }
+}
+
+/**
+ * Sem portadora, a fase do DSB é desconhecida e o áudio poderia se anular.
+ * O quadrado do sinal revela essa fase, que só é seguida quando as duas faixas laterais existem.
+ */
+private class DsbPhase {
+    private val smoothing = 1 - exp(-1.0 / (AUDIO_RATE * 0.03))
+    private var squareI = 0.0
+    private var squareQ = 0.0
+    private var power = 0.0
+    private var phaseI = 1.0
+    private var phaseQ = 0.0
+
+    fun demodulate(i: Float, q: Float): Float {
+        squareI += smoothing * (i * i - q * q - squareI)
+        squareQ += smoothing * (2.0 * i * q - squareQ)
+        power += smoothing * (i * i + q * q - power)
+        if (squareI * squareI + squareQ * squareQ > 0.25 * power * power) {
+            val angle = atan2(squareQ, squareI) / 2
+            val nextI = cos(angle)
+            val nextQ = sin(angle)
+            // Meia volta de ambiguidade: fica o lado mais próximo do anterior, para não inverter o áudio.
+            val sign = if (nextI * phaseI + nextQ * phaseQ < 0) -1 else 1
+            phaseI = sign * nextI
+            phaseQ = sign * nextQ
+        }
+        return (i * phaseI + q * phaseQ).toFloat()
+    }
+}
+
+/** Ganho automático dos modos em que o volume acompanha a força do sinal. */
+internal class AutoGain {
+    private val decay = exp(-1.0 / (AUDIO_RATE * 0.3)).toFloat()
+    private val attack = (1 - exp(-1.0 / (AUDIO_RATE * 0.002))).toFloat()
+    private var envelope = TARGET / MAX_GAIN
+
+    fun process(samples: FloatArray, count: Int) {
+        for (index in 0 until count) {
+            val level = kotlin.math.abs(samples[index])
+            envelope = if (level > envelope) envelope + attack * (level - envelope) else maxOf(level, envelope * decay)
+            samples[index] = (samples[index] * minOf(TARGET / maxOf(envelope, 1e-6f), MAX_GAIN)).coerceIn(-1f, 1f)
+        }
+    }
+
+    companion object {
+        const val TARGET = 0.4f
+        const val MAX_GAIN = 200f
+        fun appliesTo(mode: RadioMode) = mode != RadioMode.NFM && mode != RadioMode.WFM
     }
 }
 

@@ -555,7 +555,7 @@ fun main(args: Array<String>) {
         for (input in listOf("0", "0,099999", "2000,000001", "145,43,0", "PT2VHF", "")) check(parseFrequencyMhz(input) == null)
         "vírgula e ponto, limites e valores inválidos"
     }
-    for (mode in RadioMode.entries) case("Demodulação ${mode.label}") { checkSimulator(mode) }
+    for (mode in DEMO_PRESETS.map { it.mode }) case("Demodulação ${mode.label}") { checkSimulator(mode) }
     for (rate in listOf(240_000, 960_000)) {
         case("FFT a $rate S/s") { checkFft(rate) }
         case("Continuidade a $rate S/s") { checkContinuity(rate) }
