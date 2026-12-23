@@ -8,7 +8,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 
 failed=0
-for scenario in receiver usb mic update; do
+for scenario in receiver tuner usb mic update; do
   adb shell pm clear "$app" > /dev/null
   adb logcat -c || true
   adb shell am instrument -w -r -e scenario "$scenario" \

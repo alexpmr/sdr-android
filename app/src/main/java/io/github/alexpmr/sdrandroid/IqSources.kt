@@ -151,6 +151,8 @@ internal class SimulatorSource(private val pace: Boolean = true) : IqSource {
                     RadioMode.AM -> amplitude *= 1 + 0.56 * tone
                     RadioMode.USB -> sidePhase = audioPhase
                     RadioMode.LSB -> sidePhase = -audioPhase
+                    RadioMode.DSB -> amplitude *= tone
+                    RadioMode.RAW -> Unit
                     RadioMode.CW -> {
                         val key = (sample / (rate / 12)) % 16
                         if (key !in 0L..1L && key !in 4L..7L && key !in 10L..11L) amplitude = 0.0

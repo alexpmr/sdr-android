@@ -10,10 +10,11 @@ Receptor SDR com espectro e waterfall para RTL-SDR por USB OTG ou rtl_tcp.
 
 ## Descrição completa (máximo de 4000 caracteres)
 
-O PT2VHF SDR Tool transforma o celular em um receptor de rádio definido por software. Conecte um dongle RTL-SDR com um cabo USB OTG, use um servidor rtl_tcp da sua rede analise o som captado pelo microfone ou experimente o simulador. Os dois últimos funcionam sem nenhum equipamento.
+O PT2VHF SDR Tool transforma o celular em um receptor de rádio definido por software. Conecte um dongle RTL-SDR com um cabo USB OTG, use um servidor rtl_tcp da sua rede, analise o som captado pelo microfone ou experimente o simulador. Os dois últimos funcionam sem nenhum equipamento.
 
 • Espectro e waterfall ao vivo, com zoom por pinça e arraste lateral.
-• Modos NFM, WFM, AM, USB, LSB e CW.
+• Modos NFM, WFM, AM, USB, LSB, CW, DSB e RAW, com largura do filtro ajustável.
+• Seletor de 21 bandas, VFO A/B, passo de sintonia e memórias.
 • Sintonia por toque no gráfico, por botões ou digitando a frequência em MHz.
 • Scanner dos sinais da janela visível e sintonia automática.
 • Análise de áudio pelo microfone, de 0 a 24 kHz, com o tom mais forte em Hz.
@@ -29,11 +30,11 @@ Esta é uma versão de testes. A faixa de frequências depende do dongle, e o co
 
 O aplicativo apenas recebe. Respeite a legislação do seu país sobre a escuta de radiocomunicações.
 
-## Notas da versão 0.6.2-alpha (máximo de 500 caracteres)
+## Notas da versão 0.7.0-alpha (máximo de 500 caracteres)
 
+• Seletor de 21 bandas, que lembra a última frequência de cada uma.
+• Novos modos DSB e RAW e escolha da largura do filtro.
+• Passo de sintonia de 10 Hz a 100 kHz, ou automático.
+• VFO A/B e memórias com nome.
+• Volume automático em AM, SSB, CW, DSB e RAW.
 • Ao abrir, o app oferece a versão nova pelo Google Play.
-• A tela de abertura mostra a versão do app.
-• O app pede confirmação e fecha de verdade pelo Voltar ou pelo novo botão ✕.
-• O microfone é a fonte inicial quando não há SDR conectado nem rtl_tcp configurado: espectro e waterfall do áudio de 0 a 24 kHz.
-• SSTV pelo microfone junto com o espectro.
-• O nome embaixo do ícone agora é SDR.

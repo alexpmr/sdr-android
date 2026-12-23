@@ -1,5 +1,16 @@
 # Histórico do PT2VHF SDR Tool
 
+## 0.7.0-alpha
+
+- Seletor com 21 bandas, com modo, filtro e passo próprios e a última frequência de cada uma.
+- Modos DSB e RAW, e escolha da largura do filtro em cada modo.
+- Passo de sintonia de 10 Hz a 100 kHz, ou automático conforme a banda. Na aviação, 8,33 kHz sem erro acumulado.
+- VFO A/B.
+- Memórias com nome, para salvar, sintonizar e excluir.
+- Ganho automático em AM, USB, LSB, CW, DSB e RAW.
+- Filtros mais íngremes em SSB e nas larguras menores.
+- Correção: o toque no gráfico respeita os canais da aviação e do PX.
+
 ## 0.6.2-alpha
 
 - Atualização pelo Google Play ao abrir o app: se houver versão nova, o Play a oferece e instala ali mesmo. Não interrompe a recepção e, se recusada, só volta na próxima abertura.

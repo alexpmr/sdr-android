@@ -60,7 +60,7 @@ internal data class SignalHit(val frequency: Long, val levelDb: Float)
 
 internal object SpectrumScanner {
     fun find(frame: RadioFrame, window: SpectrumWindow, mode: RadioMode): List<SignalHit> =
-        find(frame, window, mode.high - mode.low)
+        find(frame, window, mode.defaultWidth)
 
     fun find(frame: RadioFrame, window: SpectrumWindow, bandwidth: Int): List<SignalHit> {
         val levels = frame.spectrum
@@ -109,9 +109,15 @@ internal object SpectrumScanner {
         return hits.sortedByDescending { it.levelDb }
     }
 
-    fun choose(hits: List<SignalHit>, target: Long, window: SpectrumWindow, mode: RadioMode): SignalHit? {
+    fun choose(
+        hits: List<SignalHit>,
+        target: Long,
+        window: SpectrumWindow,
+        mode: RadioMode,
+        width: Int = mode.defaultWidth
+    ): SignalHit? {
         val reference = target.toDouble().coerceIn(window.low, window.high)
-        val neighborhood = maxOf((mode.high - mode.low).toDouble(), window.width * 0.06)
+        val neighborhood = maxOf(width.toDouble(), window.width * 0.06)
         val nearest = hits.minByOrNull { abs(it.frequency - reference) }
         return nearest?.takeIf { abs(it.frequency - reference) <= neighborhood } ?: hits.firstOrNull()
     }

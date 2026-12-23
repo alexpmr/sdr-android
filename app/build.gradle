@@ -15,8 +15,8 @@ android {
         applicationId 'com.pt2vhf.sdr'
         minSdk 28
         targetSdk 36
-        versionCode 10
-        versionName '0.6.2-alpha'
+        versionCode 11
+        versionName '0.7.0-alpha'
         testInstrumentationRunner 'io.github.alexpmr.sdrandroid.ReceiverGestureVerification'
     }
 

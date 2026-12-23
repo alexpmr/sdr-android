@@ -52,7 +52,7 @@ internal class SpectrumView(
     private var frame: RadioFrame? = null
     private var marker = 0L
     private var channel = 0..0
-    private var step = 1L
+    private var snap: (Double) -> Long = { it.roundToLong() }
     private var tapX: Float? = null
 
     init {
@@ -62,10 +62,10 @@ internal class SpectrumView(
     }
 
     /** Posição do marcador, largura do canal em torno dele e passo do toque. */
-    fun setMarker(frequency: Long, channel: IntRange, step: Long) {
+    fun setMarker(frequency: Long, channel: IntRange, snap: (Double) -> Long) {
         marker = frequency
         this.channel = channel
-        this.step = step
+        this.snap = snap
         invalidate()
     }
 
@@ -273,7 +273,7 @@ internal class SpectrumView(
         tapX = null
         if (graph.width() <= 0f || x !in graph.left..graph.right) return false
         val raw = viewport.window.frequencyAt(((x - graph.left) / graph.width()).toDouble())
-        onTune(((raw / step).roundToLong() * step).coerceIn(scale.range))
+        onTune(snap(raw).coerceIn(scale.range))
         return true
     }
 

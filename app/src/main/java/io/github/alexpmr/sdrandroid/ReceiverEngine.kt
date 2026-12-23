@@ -37,6 +37,8 @@ internal class ReceiverEngine(
             var current = tuning
             var frequency = current.frequency
             var mode = current.mode
+            var width = current.width
+            val autoGain = AutoGain()
             var center = captureCenter(frequency)
             source.open(center)
 
@@ -46,7 +48,7 @@ internal class ReceiverEngine(
             val q = FloatArray(sampleCount)
             val audio = FloatArray(AUDIO_RATE / 50)
             val fft = SpectrumFft()
-            var processor = ChannelDsp(rate, frequency - center, mode)
+            var processor = ChannelDsp(rate, frequency - center, mode, width)
             var gate = 0f
             var quietBlocks = 8
             var frameIndex = 0
@@ -55,10 +57,12 @@ internal class ReceiverEngine(
             PcmPlayer(source.audioBufferMs).use { player ->
                 while (!closed) {
                     current = tuning
-                    if (current.frequency != frequency || current.mode != mode) {
+                    if (current.frequency != frequency || current.mode != mode || current.width != width) {
                         frequency = current.frequency
                         mode = current.mode
-                        val offsetLimit = rate * 0.46 - maxOf(abs(mode.low), abs(mode.high))
+                        width = current.width
+                        val passband = current.passband
+                        val offsetLimit = rate * 0.46 - maxOf(abs(passband.first), abs(passband.last))
                         if (abs(frequency - center) > offsetLimit) {
                             center = captureCenter(frequency)
                             source.tune(center)
@@ -69,12 +73,13 @@ internal class ReceiverEngine(
                                 player.write(audio, audio.size)
                             }
                         }
-                        processor = ChannelDsp(rate, frequency - center, mode)
+                        processor = ChannelDsp(rate, frequency - center, mode, width)
                         quietBlocks = 8
                     }
                     source.read(i, q)
                     val count = processor.process(i, q, audio)
                     onAudio(audio, count, frequency, mode)
+                    if (AutoGain.appliesTo(mode)) autoGain.process(audio, count)
                     val threshold = current.squelch
                     quietBlocks = if (threshold == null || processor.levelDb >= threshold) 0 else minOf(quietBlocks + 1, 8)
                     val isOpen = quietBlocks < 8
