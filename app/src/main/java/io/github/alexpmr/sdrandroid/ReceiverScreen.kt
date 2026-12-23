@@ -86,7 +86,7 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         background = RippleDrawable(ColorStateList.valueOf(RIPPLE), null, rounded(PANEL, 12))
         setOnClickListener { showFrequencyInput() }
     }
-    private val signal = label("", 12f, SPLASH_MUTED)
+    private val signal = label("", 12f, SPLASH_MUTED).apply { gravity = Gravity.CENTER }
     private val squelch = control("Squelch") { showSquelchPicker() }
     private val zoomButton = control("Zoom 1×") { plot.resetZoom() }.apply {
         contentDescription = "Restaurar zoom do espectro"
@@ -177,18 +177,6 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
             addView(powerButton, LinearLayout.LayoutParams(dp(108), dp(46)).apply { marginStart = dp(8) })
         }, spaced(13))
         content.addView(message, spaced(8))
-        content.addView(row {
-            addView(control("SSTV RX") {
-                if (sstv.visibility == VISIBLE) {
-                    sstv.stop()
-                    sstv.visibility = GONE
-                } else {
-                    sstv.visibility = VISIBLE
-                }
-            }, LinearLayout.LayoutParams(0, dp(42), 1f))
-            addView(memoryButton, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginStart = dp(8) })
-        }, spaced(8))
-        content.addView(sstv, spaced(7))
 
         val tuner = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
@@ -201,9 +189,9 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
                 addView(control("+") { step(1) }.apply { contentDescription = "Aumentar frequência" },
                     LinearLayout.LayoutParams(dp(44), dp(48)))
             })
-            addView(bands, spaced(3))
+            addView(signal, spaced(1))
+            addView(bands, spaced(7))
             addView(modes, spaced(5))
-            addView(tunerOptions, spaced(5))
         }
         content.addView(tuner, spaced(13))
 
@@ -216,12 +204,23 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         }, spaced(8))
         content.addView(scanPanel, spaced(7))
 
+        content.addView(tunerOptions, spaced(8))
         content.addView(row {
-            addView(signal, LinearLayout.LayoutParams(0, -2, 1f))
-            addView(squelch, LinearLayout.LayoutParams(-2, dp(42)))
-        }, spaced(7))
-
-        content.addView(volume)
+            addView(volume, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(squelch, LinearLayout.LayoutParams(-2, dp(42)).apply { marginStart = dp(8) })
+        }, spaced(8))
+        content.addView(row {
+            addView(control("SSTV RX") {
+                if (sstv.visibility == VISIBLE) {
+                    sstv.stop()
+                    sstv.visibility = GONE
+                } else {
+                    sstv.visibility = VISIBLE
+                }
+            }, LinearLayout.LayoutParams(0, dp(42), 1f))
+            addView(memoryButton, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginStart = dp(8) })
+        }, spaced(8))
+        content.addView(sstv, spaced(7))
         content.addView(presetsTitle, spaced(11))
         content.addView(presets, spaced(5))
         content.addView(control("Política de privacidade") {

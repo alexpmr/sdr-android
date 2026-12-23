@@ -533,7 +533,8 @@ class ReceiverGestureVerification : Instrumentation() {
         notes.add("OK | scanner | ${primary.text} e ${secondary.text}")
 
         val target = (145_425_000.0 - full.low) / full.width
-        tapAt(plot.bounds.left + plot.bounds.width() * target.toFloat(), plot.bounds.centerY().toFloat())
+        val shown = awaitNode { it.description.startsWith("Espectro e waterfall") }.bounds
+        tapAt(shown.left + shown.width() * target.toFloat(), shown.centerY().toFloat())
         awaitText("145,425000 MHz")
         tap(awaitText("Auto sintonia"))
         val adjusted = awaitFrequency { abs(it - 145_430_000) <= 1_200 }
@@ -667,10 +668,24 @@ class ReceiverGestureVerification : Instrumentation() {
         do {
             runOnMainSync { nodes = snapshot(activity.window.decorView) }
             nodes.firstOrNull(predicate)?.let { return it }
+            runOnMainSync { reveal(activity.window.decorView, predicate) }
             SystemClock.sleep(130)
         } while (SystemClock.uptimeMillis() < deadline)
         error("Controle não encontrado: " + nodes.map { it.text }.filter { it.isNotBlank() }.joinToString(", "))
     }
+
+    /** Rola até um controle que existe na tela, mas está fora da parte visível. */
+    private fun reveal(view: View, predicate: (Node) -> Boolean): Boolean {
+        if (!view.isShown) return false
+        if (view.width > 0 && !view.getGlobalVisibleRect(Rect()) && predicate(node(view, Rect()))) {
+            view.requestRectangleOnScreen(Rect(0, 0, view.width, view.height), true)
+            return true
+        }
+        return view is ViewGroup && (0 until view.childCount).any { reveal(view.getChildAt(it), predicate) }
+    }
+
+    private fun node(view: View, bounds: Rect) =
+        Node((view as? TextView)?.text.toString(), view.contentDescription?.toString().orEmpty(), bounds)
 
     private fun snapshotNow(): List<Node> {
         var nodes = emptyList<Node>()
@@ -683,7 +698,7 @@ class ReceiverGestureVerification : Instrumentation() {
             if (!element.isShown) return
             val bounds = Rect()
             if (element.getGlobalVisibleRect(bounds)) {
-                add(Node((element as? TextView)?.text.toString(), element.contentDescription?.toString().orEmpty(), bounds))
+                add(node(element, bounds))
             }
             if (element is ViewGroup) for (i in 0 until element.childCount) visit(element.getChildAt(i))
         }
