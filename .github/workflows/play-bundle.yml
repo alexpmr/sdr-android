@@ -4,6 +4,12 @@ name: AAB assinado para o Google Play
 
 on:
   workflow_dispatch:
+    inputs:
+      track:
+        description: Enviar ao Play (internal = teste interno, alpha = teste fechado)
+        type: choice
+        options: [nenhuma, internal, alpha]
+        default: nenhuma
 
 permissions:
   contents: read
@@ -13,6 +19,9 @@ concurrency:
 
 jobs:
   bundle:
+    outputs:
+      version: ${{ steps.name.outputs.version }}
+      code: ${{ steps.name.outputs.code }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -46,6 +55,7 @@ jobs:
       - name: Testar, compilar e assinar
         run: ./gradlew --no-daemon :verification:test lintRelease bundleRelease
       - name: Conferir e nomear
+        id: name
         run: |
           set -euo pipefail
           aab=app/build/outputs/bundle/release/app-release.aab
@@ -55,9 +65,50 @@ jobs:
           mkdir dist
           cp "$aab" "dist/PT2VHF-SDR-Tool-$version.aab"
           (cd dist && sha256sum ./*.aab > SHA256SUMS.txt)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "code=$(sed -n "s/.*versionCode \([0-9]*\).*/\1/p" app/build.gradle)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
           name: PT2VHF-SDR-Tool-Google-Play-AAB
           path: dist/
           if-no-files-found: error
           retention-days: 30
+
+  upload:
+    name: Enviar ao Google Play
+    # O acesso é temporário, por OIDC: não existe chave da conta de serviço.
+    # O Google Cloud também recusa qualquer branch que não seja a main.
+    if: inputs.track != 'nenhuma' && github.ref == 'refs/heads/main'
+    needs: bundle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: PT2VHF-SDR-Tool-Google-Play-AAB
+          path: dist
+      - id: auth
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          workload_identity_provider: projects/974895122799/locations/global/workloadIdentityPools/github/providers/sdr-android
+          service_account: play-publisher@sdr-tool-play.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_lifetime: 900s
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+          create_credentials_file: false
+      - name: Lançar na faixa de teste
+        env:
+          PLAY_TOKEN: ${{ steps.auth.outputs.access_token }}
+          VERSION: ${{ needs.bundle.outputs.version }}
+          CODE: ${{ needs.bundle.outputs.code }}
+          TRACK: ${{ inputs.track }}
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum -c SHA256SUMS.txt)
+          scripts/play_upload.py "dist/PT2VHF-SDR-Tool-$VERSION.aab" "$CODE" "$VERSION" "$TRACK" docs/play-store/novidades-pt-BR.txt

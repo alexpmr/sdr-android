@@ -44,3 +44,10 @@ Confira cada formulário no envio, porque o Google muda as perguntas.
 ## 5. Cada nova versão
 
 Aumente `versionCode` e `versionName` em `app/build.gradle`. O Play recusa um `versionCode` repetido.
+
+Para enviar sem abrir o Play Console:
+
+1. Escreva as novidades em `docs/play-store/novidades-pt-BR.txt` (até 500 caracteres) e mescle na `main`.
+2. Em **Actions → AAB assinado para o Google Play**, escolha a faixa: `internal` (teste interno) ou `alpha` (teste fechado). O fluxo compila, assina, confere e lança.
+
+O fluxo usa a conta de serviço `play-publisher`, do projeto `sdr-tool-play` no Google Cloud. O GitHub recebe um acesso temporário por OIDC, então não há arquivo de chave para guardar. O Google só aceita este repositório, na branch `main`. No Play Console, a conta vê este app e lança em faixas de teste. Ela não pode publicar em produção.

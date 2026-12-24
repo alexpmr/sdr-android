@@ -1,0 +1,5 @@
+• O scanner pergunta o que varrer: a banda atual, uma faixa digitada, as memórias ou os 22 canais FRS.
+• Ele não fica mais preso em sinais fixos gerados pelo próprio dongle.
+• Corrigida a leitura de sinal atrasado ao trocar de faixa.
+• Sinais mais fracos são detectados.
+• Botão Ignorar, para não parar mais em um sinal durante a varredura.
