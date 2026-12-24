@@ -64,11 +64,17 @@ fun main() {
             check(band.step in STEPS) { band.name }
             check(defaultStep(Tuning(band.start, band.mode)) == band.step)
         }
-        check(BANDS.zipWithNext().all { (a, b) -> a.range.last <= b.range.first })
+        // Uma banda dentro de outra vem antes dela, senão nunca seria escolhida.
+        for ((index, band) in BANDS.withIndex()) for (later in BANDS.drop(index + 1)) {
+            check(band.range.last <= later.range.first || band.range.first in later.range && band.range.last in later.range) {
+                "${band.name} e ${later.name}"
+            }
+        }
+        check(bandFor(433_920_000)?.name == "433 MHz" && bandFor(432_100_000)?.name == "70 cm" && bandFor(915_000_000)?.name == "915 MHz")
         check(BANDS.map { it.name }.distinct().size == BANDS.size)
         check(bandFor(13_000_000) == null && bandFor(145_570_000)?.name == "2 m")
         check(defaultStep(Tuning(145_570_000, RadioMode.USB)) == RadioMode.USB.step)
-        "${BANDS.size} bandas em ordem, sem sobreposição, com partida e passo válidos"
+        "${BANDS.size} bandas em ordem, sem sobreposição ambígua, com partida e passo válidos"
     }
     case("passo de sintonia") {
         var air = 118_000_000L
@@ -100,6 +106,27 @@ fun main() {
         for (bad in listOf("145;NFM", "x;NFM;;a", "99;NFM;;a", "145000000;FM;;a")) check(Memory.decode(bad) == null) { bad }
         check(Memory.decode("145000000;NFM;123;a")?.width == null)
         "gravação e leitura com acentos, pontuação e linhas inválidas"
+    }
+    case("canais FRS") {
+        check(FRS_CHANNELS.size == 22 && FRS_CHANNELS.map { it.frequency }.distinct().size == 22)
+        val expected = mapOf(1 to 462_562_500L, 7 to 462_712_500L, 8 to 467_562_500L, 14 to 467_712_500L, 15 to 462_550_000L, 22 to 462_725_000L)
+        for ((channel, frequency) in expected) check(FRS_CHANNELS[channel - 1].frequency == frequency) { channel }
+        check(FRS_CHANNELS.all { it.mode == RadioMode.NFM && it.width in RadioMode.NFM.widths })
+        "22 canais em NFM nas frequências da FCC"
+    }
+    case("modo automático em HF") {
+        fun mode(from: Long, current: RadioMode, to: Long) = modeFor(Tuning(from, current), to)
+        check(mode(145_000_000, RadioMode.NFM, 7_100_000) == RadioMode.LSB)
+        check(mode(7_100_000, RadioMode.LSB, 14_200_000) == RadioMode.USB)
+        check(mode(14_200_000, RadioMode.USB, 3_700_000) == RadioMode.LSB)
+        check(mode(7_100_000, RadioMode.USB, 7_150_000) == RadioMode.USB) { "a escolha manual vale dentro da banda" }
+        check(mode(9_000_000, RadioMode.LSB, 13_000_000) == RadioMode.USB)
+        check(mode(145_000_000, RadioMode.NFM, 9_700_000) == RadioMode.AM)
+        check(mode(14_200_000, RadioMode.USB, 145_570_000) == RadioMode.NFM)
+        check(mode(145_000_000, RadioMode.USB, 146_000_000) == RadioMode.USB)
+        val forty = checkNotNull(bandFor(7_100_000))
+        check(modeFor(forty, RadioMode.USB) == RadioMode.LSB && modeFor(forty, RadioMode.CW) == RadioMode.CW)
+        "LSB até 10 MHz e USB acima, sem desfazer a escolha manual"
     }
     case("larguras de filtro") {
         for (mode in RadioMode.entries) {

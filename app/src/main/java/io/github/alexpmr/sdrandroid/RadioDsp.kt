@@ -207,6 +207,29 @@ internal class AutoGain {
     }
 }
 
+/** Nível de abertura do squelch automático, calculado do ruído do espectro em vez do próprio canal. */
+internal class NoiseSquelch {
+    private var noiseDb = Float.NaN
+
+    fun update(spectrum: FloatArray) {
+        val sorted = spectrum.copyOf().apply { sort() }
+        val measured = sorted[sorted.size / 4] + 1f
+        noiseDb = if (noiseDb.isNaN()) measured else noiseDb + 0.2f * (measured - noiseDb)
+    }
+
+    fun reset() {
+        noiseDb = Float.NaN
+    }
+
+    /** Nulo até o primeiro espectro. Canais estreitos oscilam mais e pedem margem maior. */
+    fun threshold(rate: Int, bins: Int, width: Int, open: Boolean): Float? {
+        if (noiseDb.isNaN()) return null
+        // A janela de Hann faz cada ponto da FFT receber o ruído de 1,5 ponto.
+        val channel = noiseDb + 10 * log10(width / (1.5f * rate / bins))
+        return channel + 6 + 10 / sqrt(maxOf(1f, width * 0.02f)) - if (open) 2 else 0
+    }
+}
+
 private class Oscillator(frequency: Double, rate: Int) {
     private val stepI = cos(2 * PI * frequency / rate)
     private val stepQ = sin(2 * PI * frequency / rate)
@@ -303,11 +326,46 @@ internal class SpectrumFft(private val size: Int = 2_048) {
     private val cosine = FloatArray(size / 2) { cos(-2 * PI * it / size).toFloat() }
     private val sine = FloatArray(size / 2) { sin(-2 * PI * it / size).toFloat() }
 
+    private val total = FloatArray(size)
+    private var transforms = 0
+
     fun measure(sourceI: FloatArray, sourceQ: FloatArray): FloatArray {
+        transform(sourceI, sourceQ, 0)
+        return FloatArray(size) { decibels(power(it)) }
+    }
+
+    /** Soma à média do espectro dois trechos do bloco. A média revela sinais que um só cálculo esconde. */
+    fun accumulate(sourceI: FloatArray, sourceQ: FloatArray) {
+        for (start in intArrayOf(0, sourceI.size - size)) {
+            transform(sourceI, sourceQ, start)
+            for (index in total.indices) total[index] += power(index)
+            transforms++
+        }
+    }
+
+    fun average(): FloatArray {
+        val result = FloatArray(size) { decibels(total[it] / maxOf(transforms, 1)) }
+        reset()
+        return result
+    }
+
+    fun reset() {
+        total.fill(0f)
+        transforms = 0
+    }
+
+    private fun power(index: Int): Float {
+        val bin = (index + size / 2) % size
+        return (i[bin] * i[bin] + q[bin] * q[bin]) / (normal * normal)
+    }
+
+    private fun decibels(power: Float) = 10f * log10(power + 1e-12f)
+
+    private fun transform(sourceI: FloatArray, sourceQ: FloatArray, start: Int) {
         for (index in 0 until size) {
             val target = Integer.reverse(index) ushr (32 - bits)
-            i[target] = sourceI[index] * window[index]
-            q[target] = sourceQ[index] * window[index]
+            i[target] = sourceI[start + index] * window[index]
+            q[target] = sourceQ[start + index] * window[index]
         }
         var width = 2
         while (width <= size) {
@@ -327,10 +385,6 @@ internal class SpectrumFft(private val size: Int = 2_048) {
                 }
             }
             width *= 2
-        }
-        return FloatArray(size) { index ->
-            val bin = (index + size / 2) % size
-            10f * log10((i[bin] * i[bin] + q[bin] * q[bin]) / (normal * normal) + 1e-12f)
         }
     }
 }

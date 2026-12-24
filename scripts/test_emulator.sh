@@ -7,6 +7,10 @@ mkdir -p "$out"
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 
+# Um aviso de "System UI não está respondendo" depois do boot cobriria o app e receberia os toques.
+adb shell settings put global hide_error_dialogs 1
+adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null || true
+
 failed=0
 for scenario in receiver tuner usb mic update; do
   adb shell pm clear "$app" > /dev/null
@@ -17,6 +21,8 @@ for scenario in receiver tuner usb mic update; do
   if ! grep -q 'INSTRUMENTATION_CODE: -1' "$out/$scenario.txt"; then
     echo "::error::Cenário $scenario falhou"
     adb exec-out screencap -p > "$out/$scenario-falha.png" || true
+    adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' || true
+    adb logcat -d | grep -E 'ANR in|FATAL EXCEPTION' | head -5 || true
     failed=1
   fi
   adb logcat -d > "$out/$scenario-logcat.txt" || true

@@ -119,6 +119,31 @@ class ReceiverGestureVerification : Instrumentation() {
         awaitFrequency { it == 145_430_000L }
         notes.add("OK | bandas | FM, 40 m, aviação e 2 m com modo, filtro e passo próprios, e a última frequência de cada uma")
 
+        press("433 MHz")
+        awaitFrequency { it == 433_920_000L }
+        awaitText("Filtro 14 kHz")
+        press("915 MHz")
+        awaitFrequency { it == 915_000_000L }
+        awaitText("Passo 12,5 kHz")
+        selectFrequency("14,2")
+        check(isSelected("USB") && isSelected("20 m"))
+        selectFrequency("3,7")
+        check(isSelected("LSB") && isSelected("80 m"))
+        press("2 m")
+        awaitFrequency { it == 145_430_000L }
+        check(isSelected("NFM"))
+        notes.add("OK | 433 e 915 MHz, e HF | bandas novas, USB em 20 m, LSB em 80 m e NFM de volta em 2 m")
+
+        tap(awaitText("SQL  aberto"))
+        clickDialog("Automático")
+        awaitText("SQL  auto")
+        awaitNode { it.text.startsWith("Nível RF") && !it.text.endsWith("silenciado") }
+        selectFrequency("146,97")
+        awaitNode { it.text.startsWith("Nível RF") && it.text.endsWith("silenciado") }
+        selectFrequency("145,43")
+        awaitNode { it.text.startsWith("Nível RF") && !it.text.endsWith("silenciado") }
+        notes.add("OK | squelch automático | aberto no sinal e fechado no ruído")
+
         press("USB")
         tap(awaitText("Filtro 2,72 kHz"))
         clickDialog("1,8 kHz")
@@ -153,6 +178,14 @@ class ReceiverGestureVerification : Instrumentation() {
         screenshot("memorias")
         clickDialog("APRS Brasil\n145,5700 MHz  ·  NFM")
         awaitFrequency { it == 145_570_000L }
+        tap(awaitText("Memórias"))
+        clickDialog("FRS  ›\n22 canais prontos")
+        dialogNodes { it.text?.startsWith("FRS 1\n") == true }
+        screenshot("frs")
+        clickDialog("FRS 1\n462,5625 MHz  ·  NFM")
+        awaitFrequency { it == 462_562_500L }
+        awaitText("Filtro 11 kHz")
+        notes.add("OK | FRS | 22 canais na lista e canal 1 sintonizado")
         selectFrequency("146,970")
         tap(awaitText("Memórias"))
         pressDialog("Salvar atual")
@@ -307,6 +340,7 @@ class ReceiverGestureVerification : Instrumentation() {
         tap(awaitText("Desligar"))
         awaitText("Microfone · recepção encerrada.")
         tap(awaitText("SSTV RX"))
+        SystemClock.sleep(1_000) // Fechar o painel rola a tela, e o próximo toque erraria o botão.
         notes.add("OK | SSTV | usa o mesmo microfone sem interromper o espectro")
 
         screen.openAudioInput = { ToneInput() }
@@ -517,37 +551,58 @@ class ReceiverGestureVerification : Instrumentation() {
         awaitRange { abs(it.width - full.width) <= 2_000 }
         notes.add("OK | restauração do zoom | visão completa da captura")
 
+        repeat(2) {
+            val before = awaitRange()
+            swipe(plot.bounds, from = 0.72f, to = 0.31f)
+            awaitRange { it.center > before.center + full.width * 0.25 }
+        }
+        awaitNode { it.text.startsWith("VFO fora da faixa recebida") }
+        check(abs(parseFrequency(awaitFrequency().text) - 145_430_000) < 1_000)
+        tap(awaitNode { it.text.startsWith("Zoom ") })
+        awaitRange { abs(it.center - full.center) <= 2_000 }
+        awaitLevel { it > -40 }
+        notes.add("OK | arraste sem zoom | recebeu a faixa vizinha, manteve o VFO e voltou a ele")
+
+        pinch(plot.bounds, start = 0.012f, end = 0.16f, dragAfter = 0.2f)
+        val narrow = awaitRange { it.width < full.width * 0.6 }
+        SystemClock.sleep(500)
+        val settled = awaitRange()
+        swipe(plot.bounds, from = 0.70f, to = 0.35f, rise = 0.28f)
+        awaitRange { it.center > settled.center + narrow.width * 0.2 }
+        notes.add("OK | dedos juntos e arraste inclinado | ${narrow.width.toInt()} Hz visíveis, sem perder o gesto")
+        tap(awaitNode { it.text.startsWith("Zoom ") })
+        awaitRange { abs(it.center - full.center) <= 2_000 && abs(it.width - full.width) <= 2_000 }
+
         SystemClock.sleep(4_000)
         screenshot("simulador")
         tap(awaitText("Scanner"))
-        awaitNode { it.text.contains("sina") && it.text.endsWith("nesta janela") }
-        val primary = awaitNode {
-            it.text.contains("MHz") && it.text.contains("dBFS") &&
-                abs(parseFrequency(it.text) - 145_430_000) <= 1_200
-        }
-        val secondary = awaitNode {
-            it.text.contains("MHz") && it.text.contains("dBFS") &&
-                abs(parseFrequency(it.text) - 145_304_000) <= 2_000
-        }
+        awaitNode { it.text.startsWith("Parado em 145,4300 MHz") }
+        tap(awaitText("Próximo sinal"))
+        awaitNode { it.text.startsWith("Parado em 145,6500 MHz") }
+        awaitFrequency { it == 145_650_000L }
+        notes.add("OK | scanner | parou em 145,430 MHz e seguiu para 145,650 MHz")
+        tap(awaitText("Para nos sinais"))
+        awaitNode { it.text.startsWith("Varrendo 144,000 a 148,000 MHz") }
+        awaitNode { it.text.startsWith("Varrendo") && it.text.endsWith("6 sinais") }
+        SystemClock.sleep(8_000)
         screenshot("scanner")
-        notes.add("OK | scanner | ${primary.text} e ${secondary.text}")
+        val pick = awaitNode {
+            it.text.endsWith("dBFS") && it.text.contains("MHz") && abs(parseFrequency(it.text) - 145_305_000) <= 2_000
+        }
+        val selected = parseFrequency(pick.text)
+        tap(pick)
+        val tuned = awaitFrequency { abs(it - selected) <= 100 }
+        awaitText("Scanner parado  ·  6 sinais")
+        tap(awaitText("Fechar lista"))
+        notes.add("OK | varredura da banda | 6 sinais em 2 m, e o toque em ${pick.text} levou o VFO a ${tuned.text}")
 
-        val target = (145_425_000.0 - full.low) / full.width
-        val shown = awaitNode { it.description.startsWith("Espectro e waterfall") }.bounds
-        tapAt(shown.left + shown.width() * target.toFloat(), shown.centerY().toFloat())
-        awaitText("145,425000 MHz")
+        selectFrequency("145,425")
+        awaitRange { it.low < 145_425_000 && it.high > 145_425_000 }
         tap(awaitText("Auto sintonia"))
         val adjusted = awaitFrequency { abs(it - 145_430_000) <= 1_200 }
         notes.add("OK | auto sintonia | 145,425000 MHz → ${adjusted.text}")
 
-        val pick = awaitNode { it.text == secondary.text || (
-            it.text.contains("MHz") && it.text.contains("dBFS") &&
-                abs(parseFrequency(it.text) - 145_304_000) <= 2_000
-            ) }
-        val selected = parseFrequency(pick.text)
-        tap(pick)
-        val tuned = awaitFrequency { abs(it - selected) <= 100 }
-        notes.add("OK | tocar em resultado do scanner | VFO em ${tuned.text}")
+        verifyColors()
 
         sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
         dialogNodes { it.text?.toString() == "Sair do SDR?" }
@@ -566,6 +621,36 @@ class ReceiverGestureVerification : Instrumentation() {
         notes.add("OK | botão ✕ | app encerrado e fora dos recentes")
     }
 
+    private fun verifyColors() {
+        tap(awaitText("Cores"))
+        awaitText("Automático")
+        check(isSelected("Automático") && isSelected("PT2VHF"))
+        press("Kiwi")
+        val bar = awaitNode { it.description == "Contraste do waterfall" }
+        tapAt(bar.bounds.left + bar.bounds.width() * 0.8f, bar.bounds.exactCenterY())
+        SystemClock.sleep(500)
+        check(!isSelected("Automático") && isSelected("Kiwi")) { "O ajuste manual não desligou o automático" }
+        tap(awaitText("Automático"))
+        SystemClock.sleep(3_000)
+        check(isSelected("Automático"))
+        screenshot("cores")
+        tap(awaitText("Cores"))
+        notes.add("OK | cores do waterfall | paleta, contraste manual e volta ao automático")
+    }
+
+    private fun isSelected(text: String): Boolean {
+        var selected = false
+        runOnMainSync {
+            fun visit(view: View): Boolean = when (view) {
+                is TextView -> view.text.toString() == text && view.isShown && view.isSelected
+                is ViewGroup -> (0 until view.childCount).any { visit(view.getChildAt(it)) }
+                else -> false
+            }
+            selected = visit(activity.window.decorView)
+        }
+        return selected
+    }
+
     private fun awaitClosed() {
         val tasks = targetContext.getSystemService(ActivityManager::class.java)
         val deadline = SystemClock.uptimeMillis() + 10_000
@@ -577,36 +662,41 @@ class ReceiverGestureVerification : Instrumentation() {
         }
     }
 
-    private fun pinch(plot: Rect) {
+    private fun pinch(plot: Rect, start: Float = 0.08f, end: Float = 0.33f, dragAfter: Float = 0f) {
         val center = plot.centerX().toFloat()
         val y = plot.top + plot.height() * 0.28f
-        val initial = plot.width() * 0.08f
+        val initial = plot.width() * start
         downTime = SystemClock.uptimeMillis()
         motion(MotionEvent.ACTION_DOWN, floatArrayOf(center - initial), y)
         val pointerDown = MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
         motion(pointerDown, floatArrayOf(center - initial, center + initial), y)
         var distance = initial
         for (step in 1..12) {
-            distance = initial + plot.width() * 0.25f * step / 12
+            distance = initial + plot.width() * (end - start) * step / 12
             motion(MotionEvent.ACTION_MOVE, floatArrayOf(center - distance, center + distance), y)
             SystemClock.sleep(17)
         }
         val pointerUp = MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
         motion(pointerUp, floatArrayOf(center - distance, center + distance), y)
-        motion(MotionEvent.ACTION_UP, floatArrayOf(center - distance), y)
+        for (step in 1..8) if (dragAfter != 0f) {
+            motion(MotionEvent.ACTION_MOVE, floatArrayOf(center - distance + plot.width() * dragAfter * step / 8), y)
+            SystemClock.sleep(17)
+        }
+        motion(MotionEvent.ACTION_UP, floatArrayOf(center - distance + plot.width() * dragAfter), y)
     }
 
-    private fun swipe(plot: Rect, from: Float, to: Float) {
+    /** [rise] inclina o arraste para cima, em fração da largura do gráfico. */
+    private fun swipe(plot: Rect, from: Float, to: Float, rise: Float = 0f) {
         val start = plot.left + plot.width() * from
         val end = plot.left + plot.width() * to
-        val y = plot.top + plot.height() * 0.28f
+        val y = plot.top + plot.height() * (if (rise == 0f) 0.28f else 0.85f)
         downTime = SystemClock.uptimeMillis()
         motion(MotionEvent.ACTION_DOWN, floatArrayOf(start), y)
         for (step in 1..10) {
-            motion(MotionEvent.ACTION_MOVE, floatArrayOf(start + (end - start) * step / 10), y)
+            motion(MotionEvent.ACTION_MOVE, floatArrayOf(start + (end - start) * step / 10), y - plot.width() * rise * step / 10)
             SystemClock.sleep(18)
         }
-        motion(MotionEvent.ACTION_UP, floatArrayOf(end), y)
+        motion(MotionEvent.ACTION_UP, floatArrayOf(end), y - plot.width() * rise)
     }
 
     private fun tap(node: Node) = tapAt(node.bounds.centerX().toFloat(), node.bounds.centerY().toFloat())

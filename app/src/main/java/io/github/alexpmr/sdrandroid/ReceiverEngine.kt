@@ -9,6 +9,7 @@ import java.io.EOFException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
 
 internal class ReceiverEngine(
@@ -20,8 +21,15 @@ internal class ReceiverEngine(
     private val onAudio: (FloatArray, Int, Long, RadioMode) -> Unit
 ) : Closeable {
     @Volatile var tuning: Tuning = initial
+    val rate = source.rate
+    /** Silencia a saída durante a varredura. */
+    @Volatile var muted = false
+    private val requestedCenter = AtomicLong(0)
     @Volatile private var closed = false
     private val worker = Thread(::run, "PT2VHF-IQ")
+
+    /** Recebe outra faixa sem mexer no VFO, que pode ficar fora dela. */
+    fun moveCenter(center: Long) = requestedCenter.set(center.coerceIn(MIN_FREQUENCY, MAX_FREQUENCY))
 
     fun start() = worker.start()
 
@@ -42,56 +50,80 @@ internal class ReceiverEngine(
             var center = captureCenter(frequency)
             source.open(center)
 
-            val rate = source.rate
             val sampleCount = rate / 50
             val i = FloatArray(sampleCount)
             val q = FloatArray(sampleCount)
             val audio = FloatArray(AUDIO_RATE / 50)
             val fft = SpectrumFft()
             var processor = ChannelDsp(rate, frequency - center, mode, width)
+            val noise = NoiseSquelch()
+            var spectrumSize = 1
+            var tuned = true
             var gate = 0f
-            var quietBlocks = 8
+            var quietBlocks = QUIET
             var frameIndex = 0
             onConnected()
 
             PcmPlayer(source.audioBufferMs).use { player ->
+                fun receive(next: Long) {
+                    center = next
+                    source.tune(center)
+                    // Silence replaces the dropped IQ so the audio cushion is not consumed.
+                    audio.fill(0f)
+                    repeat(source.settleBlocks) {
+                        source.read(i, q)
+                        player.write(audio, audio.size)
+                    }
+                    fft.reset()
+                    noise.reset()
+                    frameIndex = 0
+                }
+                fun reaches(tuning: Tuning): Boolean {
+                    val passband = tuning.passband
+                    return abs(tuning.frequency - center) <= rate * 0.46 - maxOf(abs(passband.first), abs(passband.last))
+                }
                 while (!closed) {
                     current = tuning
+                    val moved = requestedCenter.getAndSet(0)
+                    if (moved != 0L && moved != center) {
+                        receive(moved)
+                        tuned = reaches(current)
+                        processor = ChannelDsp(rate, frequency - center, mode, width)
+                        quietBlocks = QUIET
+                    }
                     if (current.frequency != frequency || current.mode != mode || current.width != width) {
                         frequency = current.frequency
                         mode = current.mode
                         width = current.width
-                        val passband = current.passband
-                        val offsetLimit = rate * 0.46 - maxOf(abs(passband.first), abs(passband.last))
-                        if (abs(frequency - center) > offsetLimit) {
-                            center = captureCenter(frequency)
-                            source.tune(center)
-                            // Silence replaces the dropped IQ so the audio cushion is not consumed.
-                            audio.fill(0f)
-                            repeat(source.settleBlocks) {
-                                source.read(i, q)
-                                player.write(audio, audio.size)
-                            }
-                        }
+                        if (!reaches(current)) receive(captureCenter(frequency))
+                        tuned = true
                         processor = ChannelDsp(rate, frequency - center, mode, width)
-                        quietBlocks = 8
+                        quietBlocks = QUIET
                     }
                     source.read(i, q)
-                    val count = processor.process(i, q, audio)
+                    val count = if (tuned) processor.process(i, q, audio) else audio.size.also { audio.fill(0f) }
+                    val levelDb = if (tuned) processor.levelDb else -120f
                     onAudio(audio, count, frequency, mode)
                     if (AutoGain.appliesTo(mode)) autoGain.process(audio, count)
-                    val threshold = current.squelch
-                    quietBlocks = if (threshold == null || processor.levelDb >= threshold) 0 else minOf(quietBlocks + 1, 8)
-                    val isOpen = quietBlocks < 8
-                    val targetGain = if (isOpen) current.volume else 0f
+                    val threshold = if (current.autoSquelch) noise.threshold(rate, spectrumSize, width, quietBlocks < QUIET)
+                        else current.squelch
+                    // A voz em SSB e CW tem pausas, e o canal continua aberto durante elas.
+                    val step = if (mode == RadioMode.USB || mode == RadioMode.LSB || mode == RadioMode.CW) 1 else HANG
+                    quietBlocks = if (threshold == null || levelDb >= threshold) 0 else minOf(quietBlocks + step, QUIET)
+                    val isOpen = tuned && quietBlocks < QUIET
+                    val targetGain = if (isOpen && !muted) current.volume else 0f
                     for (index in 0 until count) {
                         gate += (targetGain - gate) * 0.014f
                         audio[index] *= gate
                     }
                     player.write(audio, count)
 
-                    if (frameIndex++ % 4 == 0) {
-                        onFrame(RadioFrame(center, rate, fft.measure(i, q), processor.levelDb, isOpen))
+                    fft.accumulate(i, q)
+                    if (++frameIndex % 4 == 0) {
+                        val spectrum = fft.average()
+                        spectrumSize = spectrum.size
+                        noise.update(spectrum)
+                        onFrame(RadioFrame(center, rate, spectrum, levelDb, isOpen, tuned = tuned))
                     }
                 }
             }
@@ -100,6 +132,12 @@ internal class ReceiverEngine(
         } finally {
             runCatching { source.close() }
         }
+    }
+
+    private companion object {
+        /** Blocos de 20 ms abaixo do squelch até silenciar em USB, LSB e CW. Nos demais modos, [HANG] vezes menos. */
+        const val QUIET = 40
+        const val HANG = 5
     }
 
     private fun readableError(error: Exception): String = when (error) {

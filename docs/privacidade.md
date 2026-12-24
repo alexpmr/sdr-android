@@ -1,6 +1,6 @@
 # Política de Privacidade do PT2VHF SDR Tool para Android
 
-Última atualização: 22 de dezembro de 2026 (versão 0.7.0-alpha)
+Última atualização: 24 de dezembro de 2026 (versão 0.8.0-alpha)
 
 Esta política se aplica ao aplicativo **PT2VHF SDR Tool** para Android (`com.pt2vhf.sdr`).
 
@@ -15,7 +15,7 @@ O aplicativo não coleta nem compartilha dados pessoais. Não há cadastro, anú
 - **Atualizações.** Ao ser aberto, o aplicativo pergunta ao Google Play instalado no aparelho se há uma versão nova. A consulta e a instalação são feitas pelo Google Play, conforme a [política de privacidade do Google](https://policies.google.com/privacy).
 - **Dongle USB.** Para usar um RTL-SDR no cabo OTG, o aplicativo pede ao **SDR driver**, um aplicativo separado da Signalware, que abra o dongle. Esse aplicativo tem a sua própria política de privacidade. O PT2VHF SDR Tool lê o nome do dongle para mostrá-lo na tela.
 - **Arquivos.** O aplicativo abre apenas o arquivo WAV que você escolher e salva uma imagem PNG apenas no local que você indicar.
-- **Configurações.** As memórias que você salvar, as últimas frequências, o modo, o filtro, o volume, o squelch, a fonte escolhida e o endereço do servidor `rtl_tcp` ficam no armazenamento privado do aplicativo.
+- **Configurações.** As memórias que você salvar, as últimas frequências, o modo, o filtro, o volume, o squelch, as cores do waterfall, a opção do scanner, a fonte escolhida e o endereço do servidor `rtl_tcp` ficam no armazenamento privado do aplicativo.
 
 ## Exclusão dos dados
 

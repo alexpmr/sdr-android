@@ -2,7 +2,7 @@
 
 Receptor SDR Android em versão alfa. A abertura apresenta a identidade PT2VHF com espectro e waterfall por cinco segundos em primeiro plano.
 
-A versão em desenvolvimento é **0.7.0-alpha**. Consulte o [histórico de versões](CHANGELOG.md), o [plano de trabalho](docs/plano-de-trabalho.md) e os relatórios de teste [do receptor](docs/testes-0.2.0.md), [dos gestos e do scanner](docs/testes-0.3.0.md), [do SSTV](docs/testes-0.4.0-sstv.md), [do RTL-SDR por USB](docs/testes-0.5.0-usb.md) e [da análise de áudio](docs/testes-0.6.0-audio.md).
+A versão em desenvolvimento é **0.8.0-alpha**. Consulte o [histórico de versões](CHANGELOG.md), o [plano de trabalho](docs/plano-de-trabalho.md) e os relatórios de teste [do receptor](docs/testes-0.2.0.md), [dos gestos e do scanner](docs/testes-0.3.0.md), [do SSTV](docs/testes-0.4.0-sstv.md), [do RTL-SDR por USB](docs/testes-0.5.0-usb.md) e [da análise de áudio](docs/testes-0.6.0-audio.md).
 
 ## Recepção
 
@@ -10,14 +10,15 @@ A versão em desenvolvimento é **0.7.0-alpha**. Consulte o [histórico de vers�
 - **Simulador** funciona sem rede nem hardware. Toque em **Ligar** e escolha um sinal na lista de demonstração para comparar NFM, WFM mono, AM, USB, LSB, CW e DSB.
 - **RTL-SDR por USB (OTG)** usa o app gratuito [SDR driver](https://play.google.com/store/apps/details?id=marto.rtl_tcp_andro), da Signalware. Conecte o dongle com um cabo OTG, escolha a fonte, toque em **Ligar** e autorize o acesso USB. Se o driver não estiver instalado, o app abre a página dele. Ao desligar, o dongle é liberado para outros apps.
 - **rtl_tcp** conecta ao endereço e à porta definidos no seletor de fonte. Selecione o servidor, volte ao painel e toque em **Ligar**. Use um servidor em rede confiável. A faixa sintonizável depende do dongle e do driver do servidor.
-- **Bandas** traz 21 faixas do plano do app para PC, de 160 m a 23 cm, com FM, aviação, marítimo e PX. Cada uma volta à última frequência usada; tocar na banda atual leva ao ponto de partida dela.
+- **Bandas** traz 23 faixas do plano do app para PC, de 160 m a 23 cm, com FM, aviação, marítimo, PX, 433 MHz e 915 MHz. Cada uma volta à última frequência usada; tocar na banda atual leva ao ponto de partida dela. Em HF, o modo muda sozinho ao trocar de banda, e o escolhido à mão vale enquanto a sintonia continua nela.
 - Os modos são NFM, WFM, AM, USB, LSB, CW, DSB e RAW. **Filtro** escolhe a largura, lembrada em cada modo, e **Passo** define o salto dos botões, de 10 Hz a 100 kHz. No automático, o passo é o da banda.
-- **VFO A/B** alterna entre duas sintonias, cada uma com frequência, modo e filtro. **Memórias** guarda frequências com nome e já traz alguns exemplos.
+- **VFO A/B** alterna entre duas sintonias, cada uma com frequência, modo e filtro. **Memórias** guarda frequências com nome e já traz alguns exemplos, além da categoria **FRS** com os 22 canais.
 - Em AM, USB, LSB, CW, DSB e RAW o ganho automático iguala o volume de sinais fracos e fortes.
 - Ajuste a frequência pelos botões, pela entrada em MHz ou tocando no espectro. O gráfico mostra os limites da captura, o canal demodulado e o histórico do waterfall.
-- A pinça amplia o espectro e o waterfall juntos. Com zoom, arraste na horizontal para percorrer a faixa de IQ recebida. **Zoom** restaura a visão completa.
-- **Scanner** atualiza os sinais encontrados na janela visível. Toque em um resultado para sintonizá-lo. **Auto sintonia** seleciona uma portadora perto do VFO ou o sinal mais forte da janela. O ajuste fino de USB e LSB é feito pelo VFO.
-- O nível do canal é relativo em dBFS. **SQL** regula o squelch. A recepção é encerrada ao sair da tela do app e pode ser ligada novamente. O **✕** no topo ou o Voltar do Android fecham o app, depois de uma confirmação; o gesto de ir para a tela inicial apenas o minimiza.
+- A pinça amplia o espectro e o waterfall juntos. Arraste na horizontal para percorrer a faixa; ao passar da borda, o receptor busca a região vizinha e o VFO fica onde está. **Zoom** restaura a visão completa e volta ao VFO.
+- **Cores** abre as paletas, o brilho e o contraste do waterfall. Em **Automático**, eles acompanham o ruído e os sinais recebidos.
+- **Scanner** varre a banda do VFO ou, fora das bandas, a faixa recebida. Ele para em cada sinal e segue quando o sinal some; **Próximo sinal** adianta, e **Para nos sinais** alterna para só listar. Toque em um resultado para sintonizá-lo e encerrar a varredura. Na fonte Microfone, lista os tons da janela visível. **Auto sintonia** seleciona uma portadora perto do VFO ou o sinal mais forte da janela. Em USB e LSB a sintonia é aproximada, com ajuste fino pelo VFO.
+- O nível do canal é relativo em dBFS. **SQL** regula o squelch, com opção automática. A recepção é encerrada ao sair da tela do app e pode ser ligada novamente. O **✕** no topo ou o Voltar do Android fecham o app, depois de uma confirmação; o gesto de ir para a tela inicial apenas o minimiza.
 - Ao abrir, o app instalado pelo Google Play verifica se há versão nova e oferece a atualização. APK instalado à mão não recebe esse aviso.
 
 A importação de WAV IQ faz parte dos próximos marcos.
@@ -38,11 +39,11 @@ Com JDK 17 ou 21 e o compilador Kotlin 2.1 na linha de comando, execute na raiz 
 
 ```powershell
 $radio = 'app/src/main/java/io/github/alexpmr/sdrandroid'
-kotlinc "$radio/RadioModels.kt" "$radio/IqSources.kt" "$radio/RadioDsp.kt" "$radio/SpectrumNavigation.kt" verification/ReceiverVerification.kt -jvm-target 17 -include-runtime -d receiver-verification.jar
+kotlinc "$radio/RadioModels.kt" "$radio/Bands.kt" "$radio/IqSources.kt" "$radio/RadioDsp.kt" "$radio/SpectrumNavigation.kt" "$radio/Waterfall.kt" "$radio/BandScan.kt" verification/ReceiverVerification.kt -jvm-target 17 -include-runtime -d receiver-verification.jar
 java -jar receiver-verification.jar
 ```
 
-A suíte gera amostras IQ e usa um servidor `rtl_tcp` de teste em loopback. Ela cobre demodulação, FFT, seletividade, continuidade, desempenho, erros de transporte, navegação no espectro, scanner e auto sintonia.
+A suíte gera amostras IQ e usa um servidor `rtl_tcp` de teste em loopback. Ela cobre demodulação, FFT, seletividade, continuidade, desempenho, erros de transporte, navegação no espectro, waterfall, scanner, squelch automático e auto sintonia.
 
 Para a rodada estendida, execute `java -jar receiver-verification.jar --extended`. Ela inclui canais próximos às bordas da captura, rejeição de alias, IQ saturado, bloco TCP incompleto, reconexões e 120 segundos de processamento IQ com trocas de modo.
 

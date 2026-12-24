@@ -18,6 +18,18 @@ A seleção de banda, modo, filtro, passo, VFO e memórias saiu na 0.7.0-alpha. 
 
 ## Resolvido
 
+### 0.8.0-alpha (pedido em 24/12/2026)
+
+> O scanner não funcionou. o zoom/deslize no waterfall com os dedos não funcionou sempre. Não achei ajuste do brilho/cores do waterfall como na versão pc. Implemente o ajuste de automático no contraste do waterfall. Adicione auto squelch. Adicione banda automática para 433 MHz e 915. Nas bandas de HF, ajuste o modo automaticamente (usb/lsb). Adicione nas memórias uma categoria para FRS já com os canais programados.
+
+- [x] Scanner que varre a banda, para nos sinais e lista os encontrados.
+- [x] Pinça e arraste que respondem sempre, inclusive em zoom 1×.
+- [x] Paletas, brilho, contraste e ajuste automático do waterfall.
+- [x] Squelch automático.
+- [x] Bandas de 433 MHz e 915 MHz.
+- [x] USB e LSB automáticos em HF.
+- [x] Categoria FRS nas memórias.
+
 ### 0.7.0-alpha
 
 - [x] Seletor de banda, com frequência, modo e passo iniciais de cada uma.
