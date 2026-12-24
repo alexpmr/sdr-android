@@ -2,7 +2,7 @@
 
 Receptor SDR Android em versão alfa. A abertura apresenta a identidade PT2VHF com espectro e waterfall por cinco segundos em primeiro plano.
 
-A versão em desenvolvimento é **0.8.0-alpha**. Consulte o [histórico de versões](CHANGELOG.md), o [plano de trabalho](docs/plano-de-trabalho.md) e os relatórios de teste [do receptor](docs/testes-0.2.0.md), [dos gestos e do scanner](docs/testes-0.3.0.md), [do SSTV](docs/testes-0.4.0-sstv.md), [do RTL-SDR por USB](docs/testes-0.5.0-usb.md) e [da análise de áudio](docs/testes-0.6.0-audio.md).
+A versão em desenvolvimento é **0.9.0-alpha**. Consulte o [histórico de versões](CHANGELOG.md), o [plano de trabalho](docs/plano-de-trabalho.md) e os relatórios de teste [do receptor](docs/testes-0.2.0.md), [dos gestos e do scanner](docs/testes-0.3.0.md), [do SSTV](docs/testes-0.4.0-sstv.md), [do RTL-SDR por USB](docs/testes-0.5.0-usb.md) e [da análise de áudio](docs/testes-0.6.0-audio.md).
 
 ## Recepção
 
@@ -17,7 +17,7 @@ A versão em desenvolvimento é **0.8.0-alpha**. Consulte o [histórico de vers�
 - Ajuste a frequência pelos botões, pela entrada em MHz ou tocando no espectro. O gráfico mostra os limites da captura, o canal demodulado e o histórico do waterfall.
 - A pinça amplia o espectro e o waterfall juntos. Arraste na horizontal para percorrer a faixa; ao passar da borda, o receptor busca a região vizinha e o VFO fica onde está. **Zoom** restaura a visão completa e volta ao VFO.
 - **Cores** abre as paletas, o brilho e o contraste do waterfall. Em **Automático**, eles acompanham o ruído e os sinais recebidos.
-- **Scanner** varre a banda do VFO ou, fora das bandas, a faixa recebida. Ele para em cada sinal e segue quando o sinal some; **Próximo sinal** adianta, e **Para nos sinais** alterna para só listar. Toque em um resultado para sintonizá-lo e encerrar a varredura. Na fonte Microfone, lista os tons da janela visível. **Auto sintonia** seleciona uma portadora perto do VFO ou o sinal mais forte da janela. Em USB e LSB a sintonia é aproximada, com ajuste fino pelo VFO.
+- **Scanner** pergunta o que varrer: a banda do VFO, uma faixa digitada, as memórias salvas ou os 22 canais FRS. Ele para em cada sinal e segue quando o sinal some; **Próximo sinal** adianta, **Ignorar** não para mais naquele sinal, e **Para nos sinais** alterna para só listar. Nas faixas, as portadoras fixas, como as do próprio dongle, aparecem na lista sem prender a varredura. Toque em um resultado para sintonizá-lo e encerrar a varredura. Na fonte Microfone, lista os tons da janela visível. **Auto sintonia** seleciona uma portadora perto do VFO ou o sinal mais forte da janela. Em USB e LSB a sintonia é aproximada, com ajuste fino pelo VFO.
 - O nível do canal é relativo em dBFS. **SQL** regula o squelch, com opção automática. A recepção é encerrada ao sair da tela do app e pode ser ligada novamente. O **✕** no topo ou o Voltar do Android fecham o app, depois de uma confirmação; o gesto de ir para a tela inicial apenas o minimiza.
 - Ao abrir, o app instalado pelo Google Play verifica se há versão nova e oferece a atualização. APK instalado à mão não recebe esse aviso.
 

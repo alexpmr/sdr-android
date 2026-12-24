@@ -63,7 +63,7 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
     private var stopOnSignal = prefs.getBoolean("scan.stop", true)
     private var lastFrame: RadioFrame? = null
     private var scanUpdated = 0L
-    private var displayedHits = emptyList<Pair<Long, Int>>()
+    private var displayedHits = emptyList<Pair<ScanHit, Int>>()
     private val audioManager = activity.getSystemService(AudioManager::class.java)
     private val audioFocus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
         .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build())
@@ -107,9 +107,14 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
     private val scanHits = row { }
     private val scanStop = compact { toggleStopOnSignal() }
     private val scanNext = compact { nextSignal() }
+    private val scanIgnore = compact { ignoreSignal() }.apply {
+        text = "Ignorar"
+        contentDescription = "Não parar mais neste sinal durante a varredura"
+    }
     private val scanOptions = row {
         addView(scanStop, LinearLayout.LayoutParams(0, dp(41), 1.5f))
-        addView(scanNext, LinearLayout.LayoutParams(0, dp(41), 1f).apply { marginStart = dp(5) })
+        addView(scanIgnore, LinearLayout.LayoutParams(0, dp(41), 0.9f).apply { marginStart = dp(5) })
+        addView(scanNext, LinearLayout.LayoutParams(0, dp(41), 1.3f).apply { marginStart = dp(5) })
     }
     private val scanPanel = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
@@ -646,6 +651,7 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         AlertDialog.Builder(activity).setTitle("Canais FRS")
             .setItems(FRS_CHANNELS.map(::describe).toTypedArray()) { _, which -> recall(FRS_CHANNELS[which]) }
             .setPositiveButton("Voltar") { _, _ -> showMemories() }
+            .setNeutralButton("Varrer") { _, _ -> scanMemories("FRS", FRS_CHANNELS) }
             .setNegativeButton("Fechar", null).show()
     }
 
@@ -798,14 +804,114 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
     }
 
     private fun toggleScanner() {
-        if (!scanning && engine == null) {
+        when {
+            scanning -> setScanner(false)
+            engine == null -> showMessage("Ligue a recepção para usar o scanner.")
+            engine is ReceiverEngine -> showScanTargets()
+            else -> setScanner(true)
+        }
+    }
+
+    private fun showScanTargets() {
+        val band = bandFor(tuning.frequency)
+        val receiver = engine as? ReceiverEngine ?: return
+        val center = captureCenter(tuning.frequency)
+        val reach = (receiver.rate * 0.4).toLong()
+        val around = band?.range ?: (center - reach..center + reach)
+        val saved = memories.sortedBy { it.frequency }
+        val targets = listOf(
+            "${if (band == null) "Em volta do VFO" else "Banda ${band.name}"}\n${rangeLabel(around)}" to
+                { scanRange(around, tuning) },
+            "Faixa de frequências…\nEscolher de X a Y MHz" to { showScanRange() },
+            "Memórias salvas\n${if (saved.isEmpty()) "Nenhuma" else "${saved.size} canais"}" to
+                { scanMemories("Memórias", saved) },
+            "FRS\n${FRS_CHANNELS.size} canais" to { scanMemories("FRS", FRS_CHANNELS) }
+        )
+        AlertDialog.Builder(activity).setTitle("O que varrer?")
+            .setItems(targets.map { it.first }.toTypedArray()) { _, which -> targets[which].second() }
+            .setNegativeButton("Cancelar", null).show()
+    }
+
+    private fun rangeLabel(range: LongRange) = "${mhz(range.first, 3)} a ${mhz(range.last, 3)} MHz"
+
+    private fun showScanRange() {
+        val last = bandFor(tuning.frequency)?.range ?: (tuning.frequency - 500_000..tuning.frequency + 500_000)
+        fun field(name: String, value: Long) = EditText(activity).apply {
+            keyListener = DigitsKeyListener.getInstance("0123456789.,")
+            setRawInputType(InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL)
+            setText(mhz(value, 3))
+            setSelectAllOnFocus(true)
+            isSingleLine = true
+            hint = name
+            contentDescription = "$name, em MHz"
+        }
+        val from = field("De", prefs.getLong("scan.from", last.first))
+        val to = field("Até", prefs.getLong("scan.to", last.last))
+        val fields = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(8), dp(24), 0)
+            addView(label("De", 13f, SPLASH_MUTED))
+            addView(from)
+            addView(label("Até", 13f, SPLASH_MUTED))
+            addView(to)
+        }
+        val dialog = AlertDialog.Builder(activity).setTitle("Faixa em MHz").setView(fields)
+            .setNegativeButton("Cancelar", null).setPositiveButton("Varrer", null).create()
+        dialog.setOnShowListener {
+            from.requestFocus()
+            dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val low = parseFrequencyMhz(from.text.toString())
+                val high = parseFrequencyMhz(to.text.toString())
+                when {
+                    low == null -> from.error = "Informe uma frequência entre 0,1 e 2.000 MHz."
+                    high == null -> to.error = "Informe uma frequência entre 0,1 e 2.000 MHz."
+                    high <= low -> to.error = "O fim precisa ser maior que o início."
+                    else -> {
+                        prefs.edit().putLong("scan.from", low).putLong("scan.to", high).apply()
+                        dialog.dismiss()
+                        scanRange(low..high)
+                    }
+                }
+            }
+        }
+        dialog.show()
+    }
+
+    /** O modo de uma faixa digitada vem da banda em que ela fica; fora das bandas, FM estreita. */
+    private fun scanRange(range: LongRange) {
+        val middle = (range.first + range.last) / 2
+        val band = bandFor(middle)
+        val mode = when {
+            band == null -> if (bandFor(tuning.frequency) == null) tuning.mode else modeFor(tuning.copy(mode = RadioMode.NFM), middle)
+            band == bandFor(tuning.frequency) -> tuning.mode
+            else -> band.mode
+        }
+        scanRange(range, tuning.copy(mode = mode, width = if (mode == tuning.mode) tuning.width else savedWidth(mode)))
+    }
+
+    private fun scanRange(range: LongRange, tuning: Tuning) = setScanner(true) { rate, center ->
+        BandScan.range(range, rate, center, tuning, stopOnSignal)
+    }
+
+    private fun scanMemories(name: String, channels: List<Memory>) {
+        if (channels.isEmpty()) {
+            showMessage("Salve memórias para poder varrê-las.")
+            return
+        }
+        if (engine !is ReceiverEngine) {
             showMessage("Ligue a recepção para usar o scanner.")
             return
         }
-        setScanner(!scanning)
+        val list = channels.map {
+            val width = it.width ?: savedWidth(it.mode)
+            ScanHit(tuning.copy(frequency = it.frequency, mode = it.mode, width = width), -120f, it.name)
+        }
+        setScanner(true) { rate, center -> BandScan.channels(name, list, rate, center, stopOnSignal) }
     }
 
-    private fun setScanner(enabled: Boolean) {
+    /** Sem [create], lista os sinais visíveis, como no microfone. */
+    private fun setScanner(enabled: Boolean, create: ((rate: Int, center: Long) -> BandScan)? = null) {
         val receiver = engine as? ReceiverEngine
         val interrupted = bandScan
         bandScan = null
@@ -814,19 +920,18 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         if (interrupted != null && interrupted.listening == null) receiver?.moveCenter(captureCenter(tuning.frequency))
         scanning = enabled
         scanButton.text = if (enabled) "Parar scanner" else "Scanner"
-        if (enabled && receiver != null) {
-            val center = lastFrame?.center ?: captureCenter(tuning.frequency)
-            val reach = (receiver.rate * 0.4).toLong()
-            bandScan = BandScan(
-                bandFor(tuning.frequency)?.range ?: (center - reach..center + reach),
-                receiver.rate, center, defaultStep(tuning), tuning.width, stopOnSignal
-            ) { SpectrumScanner.place(it, tuning) }.also { follow(it.begin(SystemClock.uptimeMillis())) }
+        if (enabled && receiver != null && create != null) {
+            showMessage(null)
+            bandScan = create(receiver.rate, lastFrame?.center ?: captureCenter(tuning.frequency))
+                .also { follow(it.begin(SystemClock.uptimeMillis())) }
         }
         scanOptions.visibility = if (receiver == null) GONE else VISIBLE
         scanPanel.visibility = if (enabled || interrupted != null && displayedHits.isNotEmpty()) VISIBLE else GONE
         updateScanOptions()
-        if (enabled) refreshScanner(force = true)
-        else interrupted?.let { scanStatus.text = "Scanner parado  ·  ${countSignals(it.hits.size)}" }
+        if (enabled) {
+            refreshScanner(force = true)
+            scanPanel.post { scanPanel.requestRectangleOnScreen(Rect(0, 0, scanPanel.width, scanPanel.height)) }
+        } else interrupted?.let { scanStatus.text = "Scanner parado  ·  ${countSignals(it.hits.size)}" }
     }
 
     private fun updateScanOptions() {
@@ -834,6 +939,7 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         scanStop.contentDescription = "${scanStop.text}. Tocar para mudar"
         highlight(scanStop, stopOnSignal)
         scanNext.text = if (bandScan == null) "Fechar lista" else "Próximo sinal"
+        scanIgnore.visibility = if (bandScan == null) GONE else VISIBLE
     }
 
     private fun toggleStopOnSignal() {
@@ -852,6 +958,12 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         else follow(scan.skip(SystemClock.uptimeMillis()))
     }
 
+    private fun ignoreSignal() {
+        val scan = bandScan ?: return
+        val action = scan.ignore(SystemClock.uptimeMillis())
+        if (action == null) showMessage("Espere o scanner parar num sinal para ignorá-lo.") else follow(action)
+    }
+
     private fun advanceScan(frame: RadioFrame) {
         bandScan?.feed(frame, SystemClock.uptimeMillis())?.let(::follow)
     }
@@ -861,16 +973,20 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         receiver.muted = action is BandScan.Action.Move
         when (action) {
             is BandScan.Action.Move -> receiver.moveCenter(action.center)
-            is BandScan.Action.Listen -> changeTuning(tuning.copy(frequency = action.frequency), byScanner = true)
+            is BandScan.Action.Listen -> action.hit.tuning.let {
+                changeTuning(tuning.copy(frequency = it.frequency, mode = it.mode, width = it.width), byScanner = true)
+            }
         }
     }
 
     private fun scanCaption(scan: BandScan): String {
         val listening = scan.listening
-        val state = if (listening != null) "Parado em ${scale.label(listening, 4)}"
-            else "Varrendo ${mhz(scan.range.first, 3)} a ${mhz(scan.range.last, 3)} MHz"
+        val state = if (listening != null) "Parado em ${nameOf(listening)}"
+            else "Varrendo ${scan.subject}"
         return "$state  ·  ${countSignals(scan.hits.size)}"
     }
+
+    private fun nameOf(hit: ScanHit) = listOfNotNull(hit.name, scale.label(hit.frequency, 4)).joinToString("  ·  ")
 
     private fun countSignals(count: Int) = when (count) {
         0 -> "nenhum sinal"
@@ -884,11 +1000,11 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         if (!force && now - scanUpdated < 400) return
         scanUpdated = now
         val scan = bandScan
-        val hits = scan?.hits?.map { it.frequency to it.levelDb.roundToInt() } ?: signals()
+        val hits = (scan?.hits ?: signals()
             .take(8)
-            .map { frequencyOf(it) to it.levelDb.roundToInt() }
-            .distinctBy { it.first }
-            .sortedBy { it.first }
+            .map { ScanHit(tuning.copy(frequency = frequencyOf(it)), it.levelDb) }
+            .distinctBy { it.frequency }
+            .sortedBy { it.frequency }).map { it to it.levelDb.roundToInt() }
         val caption = when {
             scan != null -> scanCaption(scan)
             plot.visibleWindow() == null -> "Aguardando sinal"
@@ -897,11 +1013,11 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
             else -> "${hits.size} sinais nesta janela"
         }
         if (scanStatus.text.toString() != caption) scanStatus.text = caption
-        if (displayedHits.map { it.first } == hits.map { it.first }) {
+        if (displayedHits.map { it.first.frequency } == hits.map { it.first.frequency }) {
             for (index in hits.indices) {
-                if (hits[index] != displayedHits[index]) {
-                    val (frequency, level) = hits[index]
-                    (scanHits.getChildAt(index) as TextView).text = "${scale.label(frequency, 4)}  ·  $level dBFS"
+                val (hit, level) = hits[index]
+                if (level != displayedHits[index].second) {
+                    (scanHits.getChildAt(index) as TextView).text = "${nameOf(hit)}  ·  $level dBFS"
                 }
             }
             displayedHits = hits
@@ -909,9 +1025,12 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         }
         displayedHits = hits
         scanHits.removeAllViews()
-        for ((frequency, level) in hits) {
+        for ((hit, level) in hits) {
             scanHits.addView(
-                control("${scale.label(frequency, 4)}  ·  $level dBFS") { moveTo(frequency) },
+                control("${nameOf(hit)}  ·  $level dBFS") {
+                    if (hit.name == null && scan == null) moveTo(hit.frequency)
+                    else recall(hit.frequency, hit.tuning.mode, hit.tuning.width)
+                },
                 LinearLayout.LayoutParams(-2, dp(43)).apply { marginEnd = dp(6) }
             )
         }

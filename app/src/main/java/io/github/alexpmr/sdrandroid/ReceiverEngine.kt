@@ -4,6 +4,7 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.os.Process
+import android.os.SystemClock
 import java.io.Closeable
 import java.io.EOFException
 import java.net.ConnectException
@@ -61,6 +62,8 @@ internal class ReceiverEngine(
             var tuned = true
             var gate = 0f
             var quietBlocks = QUIET
+            var silent = false
+            val silence = FloatArray(AUDIO_RATE / 50)
             var frameIndex = 0
             onConnected()
 
@@ -68,11 +71,14 @@ internal class ReceiverEngine(
                 fun receive(next: Long) {
                     center = next
                     source.tune(center)
-                    // Silence replaces the dropped IQ so the audio cushion is not consumed.
-                    audio.fill(0f)
-                    repeat(source.settleBlocks) {
-                        source.read(i, q)
-                        player.write(audio, audio.size)
+                    if (muted) source.discardStale(i, q, SystemClock::uptimeMillis) { closed }
+                    else {
+                        // Silence replaces the dropped IQ so the audio cushion is not consumed.
+                        audio.fill(0f)
+                        repeat(source.settleBlocks) {
+                            source.read(i, q)
+                            player.write(audio, audio.size)
+                        }
                     }
                     fft.reset()
                     noise.reset()
@@ -116,7 +122,15 @@ internal class ReceiverEngine(
                         gate += (targetGain - gate) * 0.014f
                         audio[index] *= gate
                     }
-                    player.write(audio, count)
+                    if (muted) silent = true
+                    else {
+                        // Na varredura o áudio não dita o ritmo; ao voltar, repõe a folga que esvaziou.
+                        if (silent) {
+                            silent = false
+                            repeat(source.audioBufferMs / 20) { player.write(silence, silence.size) }
+                        }
+                        player.write(audio, count)
+                    }
 
                     fft.accumulate(i, q)
                     if (++frameIndex % 4 == 0) {

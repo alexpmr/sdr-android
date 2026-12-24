@@ -1,6 +1,6 @@
 # Backlog do PT2VHF SDR Tool para Android
 
-Os itens daqui só são implementados quando for pedida uma versão nova.
+Os itens daqui só são implementados quando for pedida uma versão nova. Todo recurso novo entra também no backlog do [app para PC](https://github.com/alexpmr/PT2VHF-SDR-Tool/blob/main/BACKLOG.md), e vice-versa.
 
 ## Aberto
 
@@ -11,12 +11,19 @@ Os itens daqui só são implementados quando for pedida uma versão nova.
 A seleção de banda, modo, filtro, passo, VFO e memórias saiu na 0.7.0-alpha. Ainda faltam, em relação ao [app para PC](https://github.com/alexpmr/PT2VHF-SDR-Tool):
 
 - [ ] Gravação de áudio e de IQ, e abertura de WAV IQ.
-- [ ] Varredura de memórias.
 - [ ] Importar e exportar memórias em CSV do CHIRP.
 - [ ] Redução de ruído, notch e equalizador.
 - [ ] Decodificadores de APRS, DTMF e CTCSS.
 
 ## Resolvido
+
+### 0.9.0-alpha (pedido em 24/12/2026)
+
+> melhorou bastante. Ainda não consegui fazer funcionar o scanner , nem em um range de frequencia nem em um grupo de memórias, por exemplo, escanear todos os frs
+
+- [x] Varredura de uma faixa digitada.
+- [x] Varredura das memórias salvas e dos 22 canais FRS.
+- [x] Scanner que não fica preso em portadoras fixas nem lê IQ atrasado.
 
 ### 0.8.0-alpha (pedido em 24/12/2026)
 

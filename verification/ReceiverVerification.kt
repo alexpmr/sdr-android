@@ -617,9 +617,7 @@ private class ScanBench(val iq: SimulatorSource, private val lag: Int = 0) {
 private fun checkBandScan(): String = SimulatorSource(pace = false).use { iq ->
     val tuning = Tuning(145_430_000, RadioMode.NFM)
     val band = checkNotNull(bandFor(tuning.frequency)).range
-    fun scan(stop: Boolean, range: LongRange = band) = BandScan(range, iq.rate, 145_415_000, 5_000, tuning.width, stop) {
-        SpectrumScanner.place(it, tuning)
-    }
+    fun scan(stop: Boolean, range: LongRange = band) = BandScan.range(range, iq.rate, 145_415_000, tuning, stop)
     fun near(hits: List<Long>, frequency: Long) = hits.any { abs(it - frequency) <= 5_000 }
 
     val listing = scan(stop = false)
@@ -643,18 +641,26 @@ private fun checkBandScan(): String = SimulatorSource(pace = false).use { iq ->
     repeat(1_500) {
         when (val action = stopping.feed(bench.frame(), bench.now)) {
             is BandScan.Action.Listen -> {
-                stops += action.frequency
+                stops += action.hit.frequency
                 obey(stopping.skip(bench.now))
             }
             else -> obey(action)
         }
     }
+    // Os três sinais modulados, em ordem; as portadoras paradas aparecem só na lista.
     check(stops.size >= 6 && stops.zipWithNext().all { (a, b) -> a != b }) { stops }
+    check(stops.toSet() == setOf(145_430_000L, 145_650_000L, 145_720_000L)) { stops }
 
     val silent = scan(stop = true, range = 146_000_000L..148_000_000L)
     obey(silent.begin(bench.now))
     while (silent.sweeps < 2) obey(silent.feed(bench.frame(), bench.now).also { check(it !is BandScan.Action.Listen) })
     check(silent.hits.isEmpty()) { silent.hits }
+
+    val typed = scan(stop = true, range = 145_600_000L..145_700_000L)
+    obey(typed.begin(bench.now))
+    val first = generateSequence { typed.feed(bench.frame(), bench.now).also(::obey) ?: Unit }.take(60)
+        .firstNotNullOf { it as? BandScan.Action.Listen }
+    check(first.hit.frequency == 145_650_000L && typed.segments == 1) { first }
     "2 m em ${duration / 1000.0} s por passagem, ${found.size} sinais, paradas em ordem e nenhum sinal falso"
 }
 
@@ -664,17 +670,147 @@ private fun checkScanResume(): String {
     fun frame(active: Boolean) = RadioFrame(center, rate, FloatArray(2_048) { bin ->
         if (active && abs(bin - 1_200) < 30) -40f else -90f + bin % 4
     }, -40f, true)
-    val scan = BandScan(center - 90_000..center + 90_000, rate, center, 5_000, 14_000, true) { it.frequency }
+    val scan = BandScan.range(center - 80_000..center + 80_000, rate, center, Tuning(center, RadioMode.NFM), true)
     check(scan.begin(0) == BandScan.Action.Move(center))
     var now = 0L
     fun feed(active: Boolean): BandScan.Action? { now += 80; return scan.feed(frame(active), now) }
     val stopped = generateSequence { feed(true) ?: Unit }.take(10).first { it != Unit }
-    check(stopped is BandScan.Action.Listen && abs(stopped.frequency - (center + 20_600)) < 1_000) { stopped }
+    check(stopped is BandScan.Action.Listen && abs(stopped.hit.frequency - (center + 20_600)) <= 2_500) { stopped }
     repeat(100) { check(feed(true) == null) }
     val since = now
     while (feed(false) == null) check(now - since < 5_000)
     check(now - since in 1_900..2_300 && scan.listening == null)
     return "ficou no sinal enquanto durou e seguiu ${now - since} ms depois de ele sumir"
+}
+
+private class FakeAir(val rate: Int) {
+    private val random = java.util.Random(11)
+    var now = 0L
+    var center = 0L
+
+    /** Cada sinal: frequência, nível de pico em dB e meia largura em Hz. */
+    fun frame(vararg signals: Triple<Long, Float, Int>): RadioFrame {
+        now += 80
+        val size = 2_048
+        val binHz = rate.toDouble() / size
+        val spectrum = FloatArray(size) { bin ->
+            // Média de oito FFTs de ruído.
+            var power = (1..8).sumOf { -kotlin.math.ln(1 - random.nextDouble()) } / 8 * 1e-9
+            val frequency = center - rate / 2.0 + bin * binHz
+            for ((carrier, level, half) in signals) {
+                val distance = abs(frequency - carrier)
+                val density = (1..8).sumOf { -kotlin.math.ln(1 - random.nextDouble()) } / 8
+                if (distance <= maxOf(half.toDouble(), binHz)) power += Math.pow(10.0, level / 10.0) * density
+                // Vazamento para os canais vizinhos, 45 dB abaixo.
+                else if (distance < 30_000) power += Math.pow(10.0, (level - 45) / 10.0) * density
+            }
+            // Pico de DC do dongle.
+            if (abs(frequency - center) < 2 * binHz) power += 1e-5
+            (10 * kotlin.math.log10(power)).toFloat()
+        }
+        return RadioFrame(center, rate, spectrum, -40f, true)
+    }
+
+    fun obey(action: BandScan.Action?) { if (action is BandScan.Action.Move) center = action.center }
+
+    fun runUntil(scan: BandScan, limitMs: Long, vararg signals: Triple<Long, Float, Int>): ScanHit? {
+        val end = now + limitMs
+        while (now < end) {
+            val action = scan.feed(frame(*signals), now)
+            obey(action)
+            if (action is BandScan.Action.Listen) return action.hit
+        }
+        return null
+    }
+}
+
+private fun frsScan(air: FakeAir) = BandScan.channels(
+    "FRS",
+    FRS_CHANNELS.map { ScanHit(Tuning(it.frequency, it.mode, width = checkNotNull(it.width)), -120f, it.name) },
+    air.rate, 145_000_000, true
+)
+
+private fun checkChannelScan(): String {
+    val times = mutableListOf<Long>()
+    for (rate in listOf(240_000, 960_000)) {
+        val air = FakeAir(rate)
+        val scan = frsScan(air)
+        air.obey(scan.begin(air.now))
+        check(air.runUntil(scan, 60_000) == null) { "$rate: parou no ruído em ${scan.listening}" }
+        check(scan.hits.isEmpty() && scan.sweeps > 5)
+        val sweep = 60_000L / scan.sweeps
+        for (channel in FRS_CHANNELS) {
+            // Voz espalhada, com só 9 dB de pico, em cada um dos 22 canais.
+            val voice = Triple(channel.frequency, -81f, 3_000)
+            val since = air.now
+            val hit = checkNotNull(air.runUntil(scan, 15_000, voice)) { "$rate: ${channel.name} não foi encontrado" }
+            check(hit.name == channel.name && hit.frequency == channel.frequency && hit.tuning.width == 11_000) { hit }
+            times += air.now - since
+            check(air.runUntil(scan, 5_000, voice) == null && scan.listening == hit) { "$rate: saiu de ${channel.name} com sinal" }
+            check(air.runUntil(scan, 4_000) == null && scan.listening == null) { "$rate: ficou preso em ${channel.name}" }
+        }
+        // Um rádio ao lado, 60 dB acima do ruído, transborda para os vizinhos.
+        val strong = Triple(FRS_CHANNELS[4].frequency, -30f, 4_000)
+        check(air.runUntil(scan, 15_000, strong)?.name == "FRS 5")
+        check(scan.ignore(air.now)!!.also(air::obey) is BandScan.Action.Move)
+        check(air.runUntil(scan, 15_000, strong) == null) { "parou em ${scan.listening} depois de ignorar" }
+        times += sweep
+    }
+    return "22 canais FRS encontrados pelo nome, com sinal fraco, em até ${times.max() / 1000.0} s; vizinhos de um sinal forte ignorados"
+}
+
+private fun checkFixedCarriers(): String {
+    val air = FakeAir(960_000)
+    val spur = Triple(144_000_000L, -55f, 0)
+    val other = Triple(146_300_000L, -60f, 0)
+    val voice = Triple(147_120_000L, -78f, 3_000)
+    val band = 144_000_000L..148_000_000L
+    val scan = BandScan.range(band, air.rate, 144_000_000, Tuning(145_430_000, RadioMode.NFM), true)
+    air.obey(scan.begin(air.now))
+    check(air.runUntil(scan, 20_000, spur, other) == null) { "parou na portadora ${scan.listening}" }
+    check(scan.hits.map { it.frequency }.containsAll(listOf(144_000_000L, 146_300_000L))) { scan.hits }
+    val hit = air.runUntil(scan, 15_000, spur, other, voice)
+    check(hit != null && abs(hit.frequency - voice.first) <= 5_000) { "$hit" }
+    check(air.runUntil(scan, 4_000, spur, other) == null)
+
+    // Uma transmissão que aparece na mesma frequência da portadora fixa volta a parar o scanner.
+    val over = Triple(146_300_000L, -58f, 3_000)
+    val again = air.runUntil(scan, 15_000, spur, over)
+    check(again != null && abs(again.frequency - over.first) <= 5_000) { "$again" }
+
+    // Num canal escolhido, a portadora fixa prende a varredura só por alguns segundos.
+    val frs = frsScan(air)
+    air.obey(frs.begin(air.now))
+    val fixed = Triple(FRS_CHANNELS[0].frequency, -60f, 0)
+    check(air.runUntil(frs, 15_000, fixed)?.name == "FRS 1")
+    check(air.runUntil(frs, 30_000, fixed) == null && frs.listening == null)
+    val busy = Triple(FRS_CHANNELS[9].frequency, -70f, 3_000)
+    check(air.runUntil(frs, 15_000, fixed, busy)?.name == "FRS 10")
+    return "portadoras do dongle listadas sem prender a varredura, e voz encontrada em 147,120 MHz e FRS 10"
+}
+
+private fun checkStaleIq(): String {
+    var clock = 0L
+    // 1,2 s de IQ antigo na fila, entregue sem espera; depois, tempo real.
+    class Backlog(override val settleBlocks: Int) : IqSource {
+        override val rate = 960_000
+        var queued = 60
+        var reads = 0
+        override fun open(center: Long) = Unit
+        override fun tune(center: Long) = Unit
+        override fun close() = Unit
+        override fun read(i: FloatArray, q: FloatArray) {
+            reads++
+            if (queued > 0) { queued--; clock += 1 } else clock += 20
+        }
+    }
+    val source = Backlog(10)
+    source.discardStale(FloatArray(1), FloatArray(1), { clock }) { false }
+    check(source.queued == 0 && clock in 200..400) { "$clock ms, ${source.queued} blocos antigos" }
+    val immediate = Backlog(0)
+    immediate.discardStale(FloatArray(1), FloatArray(1), { clock }) { false }
+    check(immediate.reads == 0)
+    return "1,2 s de IQ antigo descartado em $clock ms"
 }
 
 private fun checkAutoSquelch(): String {
@@ -767,6 +903,9 @@ fun main(args: Array<String>) {
     case("Waterfall") { checkWaterfall() }
     case("Varredura da banda") { checkBandScan() }
     case("Parada e retomada do scanner") { checkScanResume() }
+    case("Varredura dos canais FRS") { checkChannelScan() }
+    case("Portadoras fixas do dongle") { checkFixedCarriers() }
+    case("IQ antigo ao trocar de trecho") { checkStaleIq() }
     case("Squelch automático") { checkAutoSquelch() }
     case("Sintonia de voz em SSB") { checkSidebandPlacement() }
     if ("--extended" in args) {

@@ -1,5 +1,13 @@
 # Histórico do PT2VHF SDR Tool
 
+## 0.9.0-alpha
+
+- **Scanner** pergunta o que varrer: a banda atual, uma faixa digitada de X a Y MHz, as memórias salvas ou os 22 canais FRS. Em memórias e FRS, cada canal usa o próprio modo e filtro, e o nome aparece no resultado.
+- Correção: o scanner ficava preso em portadoras fixas, como as que o próprio dongle gera. Agora elas aparecem na lista, e a varredura segue.
+- Correção: ao trocar de trecho, o IQ atrasado do dongle era lido como se fosse do trecho novo.
+- Sinais mais fracos são detectados.
+- Botão **Ignorar**, para não parar mais em um sinal durante a varredura, e **Varrer** na lista dos canais FRS.
+
 ## 0.8.0-alpha
 
 - **Scanner** refeito: percorre a banda inteira, para em cada sinal e segue quando ele some. Também pode só listar os sinais, e tocar em um deles o sintoniza. Antes ele olhava apenas a janela visível e exigia sinais muito fortes.
