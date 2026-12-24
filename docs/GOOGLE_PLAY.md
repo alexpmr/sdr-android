@@ -48,7 +48,6 @@ Aumente `versionCode` e `versionName` em `app/build.gradle`. O Play recusa um `v
 Para enviar sem abrir o Play Console:
 
 1. Escreva as novidades em `docs/play-store/novidades-pt-BR.txt` (até 500 caracteres) e mescle na `main`.
-2. Anexe o AAB assinado ao rascunho de release `v<versão>`, com o nome `PT2VHF-SDR-Tool-<versão>.aab`.
-3. Em **Actions → Enviar ao teste do Google Play**, escolha a faixa e informe o SHA-256 do arquivo.
+2. Em **Actions → AAB assinado para o Google Play**, escolha a faixa: `internal` (teste interno) ou `alpha` (teste fechado). O fluxo compila, assina, confere e lança.
 
 O fluxo usa a conta de serviço `play-publisher`, do projeto `sdr-tool-play` no Google Cloud. O GitHub recebe um acesso temporário por OIDC, então não há arquivo de chave para guardar. O Google só aceita este repositório, na branch `main`. No Play Console, a conta vê este app e lança em faixas de teste. Ela não pode publicar em produção.
