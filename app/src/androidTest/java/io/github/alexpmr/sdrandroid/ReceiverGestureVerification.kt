@@ -340,6 +340,7 @@ class ReceiverGestureVerification : Instrumentation() {
         tap(awaitText("Desligar"))
         awaitText("Microfone · recepção encerrada.")
         tap(awaitText("SSTV RX"))
+        SystemClock.sleep(1_000) // Fechar o painel rola a tela, e o próximo toque erraria o botão.
         notes.add("OK | SSTV | usa o mesmo microfone sem interromper o espectro")
 
         screen.openAudioInput = { ToneInput() }
