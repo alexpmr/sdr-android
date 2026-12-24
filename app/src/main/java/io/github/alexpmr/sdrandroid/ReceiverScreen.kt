@@ -3,6 +3,7 @@ package io.github.alexpmr.sdrandroid
 import android.app.AlertDialog
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
@@ -265,6 +266,10 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         }, spaced(18))
         updateSource()
         updateTuner()
+        // Só depois de medidas as bandas têm posição para rolar até a atual.
+        bands.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
+            if (right - left != oldRight - oldLeft) showBand()
+        }
     }
 
     fun isBusy() = engine != null || sstv.isRunning()
@@ -402,6 +407,7 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
     private fun levelText(frame: RadioFrame?): String {
         val level = "${frame?.levelDb?.roundToInt() ?: "—"} dBFS"
         if (scale == SpectrumScale.RF) {
+            if (bandScan?.let { it.listening == null } == true) return "Nível RF  ·  procurando sinais"
             if (frame?.tuned == false) return "VFO fora da faixa recebida. Toque em Zoom para voltar a ele"
             return "Nível RF  ·  $level" + if (frame?.squelchOpen == false) "  ·  silenciado" else ""
         }
@@ -709,9 +715,7 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         for ((option, button) in bandButtons) highlight(button, option == band)
         if (band != shownBand) {
             shownBand = band
-            bandButtons[band]?.let { button ->
-                bands.post { bands.smoothScrollTo(button.left - (bands.width - button.width) / 2, 0) }
-            }
+            showBand()
         }
         vfoButton.text = if (onVfoB) "VFO B" else "VFO A"
         vfoButton.contentDescription = "${vfoButton.text}. Trocar para ${mhz(otherVfo.frequency, 4)} MHz"
@@ -724,6 +728,11 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
             plot.setMarker(tuning.frequency, tuning.passband) { snapFrequency(it, step, mode) }
         }
         refreshScanner(force = true)
+    }
+
+    private fun showBand() {
+        val button = bandButtons[shownBand] ?: return
+        bands.post { bands.smoothScrollTo(button.left - (bands.width - button.width) / 2, 0) }
     }
 
     private fun updateZoom(zoom: Double) {
@@ -750,6 +759,9 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         val open = colorsPanel.visibility != VISIBLE
         colorsPanel.visibility = if (open) VISIBLE else GONE
         highlight(colorsButton, open)
+        if (open) colorsPanel.post {
+            colorsPanel.requestRectangleOnScreen(Rect(0, 0, colorsPanel.width, colorsPanel.height))
+        }
     }
 
     private fun selectPalette(palette: WaterfallPalette) {
