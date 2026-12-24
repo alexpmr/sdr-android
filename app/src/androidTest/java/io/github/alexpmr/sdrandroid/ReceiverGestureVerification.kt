@@ -687,9 +687,10 @@ class ReceiverGestureVerification : Instrumentation() {
         awaitText("Automático")
         check(isSelected("Automático") && isSelected("PT2VHF"))
         press("Kiwi")
-        val bar = awaitNode { it.description == "Contraste do waterfall" }
+        val bar = awaitStill { it.description == "Contraste do waterfall" }
         tapAt(bar.bounds.left + bar.bounds.width() * 0.8f, bar.bounds.exactCenterY())
-        SystemClock.sleep(500)
+        val deadline = SystemClock.uptimeMillis() + 5_000
+        while (isSelected("Automático") && SystemClock.uptimeMillis() < deadline) SystemClock.sleep(50)
         check(!isSelected("Automático") && isSelected("Kiwi")) { "O ajuste manual não desligou o automático" }
         tap(awaitText("Automático"))
         SystemClock.sleep(3_000)
@@ -823,6 +824,18 @@ class ReceiverGestureVerification : Instrumentation() {
             SystemClock.sleep(130)
         } while (SystemClock.uptimeMillis() < deadline)
         error("Controle não encontrado: " + nodes.map { it.text }.filter { it.isNotBlank() }.joinToString(", "))
+    }
+
+    /** Espera o controle parar no lugar: um toque durante a rolagem ou o layout cairia fora dele. */
+    private fun awaitStill(predicate: (Node) -> Boolean): Node {
+        var previous = awaitNode(predicate = predicate)
+        repeat(20) {
+            SystemClock.sleep(200)
+            val current = awaitNode(predicate = predicate)
+            if (current.bounds == previous.bounds) return current
+            previous = current
+        }
+        error("O controle não parou de se mover: ${previous.description}")
     }
 
     /** Rola até um controle que existe na tela, mas está fora da parte visível. */
