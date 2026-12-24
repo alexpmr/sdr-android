@@ -86,7 +86,7 @@ internal data class SignalHit(
 internal object SpectrumScanner {
     /** Destaque sobre o piso, em dB: um só cálculo da FFT varia muito mais que a média usada no rádio. */
     const val SINGLE_SNR = 19f
-    const val RADIO_SNR = 11f
+    const val RADIO_SNR = 9f
     private const val DC_GUARD = 3_000
 
     fun find(frame: RadioFrame, window: SpectrumWindow, mode: RadioMode): List<SignalHit> =

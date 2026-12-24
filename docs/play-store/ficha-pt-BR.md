@@ -16,7 +16,7 @@ O PT2VHF SDR Tool transforma o celular em um receptor de rádio definido por sof
 • Modos NFM, WFM, AM, USB, LSB, CW, DSB e RAW, com largura do filtro ajustável.
 • Seletor de 23 bandas, VFO A/B, passo de sintonia, memórias e os 22 canais FRS.
 • Sintonia por toque no gráfico, por botões ou digitando a frequência em MHz.
-• Scanner que percorre a banda e para nos sinais, e sintonia automática.
+• Scanner da banda, de uma faixa digitada, das memórias ou dos canais FRS, e sintonia automática.
 • Análise de áudio pelo microfone, de 0 a 24 kHz, com o tom mais forte em Hz.
 • Squelch ajustável ou automático e nível do sinal em dBFS.
 • Recepção de imagens SSTV pelo SDR, pelo microfone ou por arquivo WAV: Robot 36 e 72, Martin M1 e M2, Scottie S1 e S2 e PD120.
@@ -30,12 +30,9 @@ Esta é uma versão de testes. A faixa de frequências depende do dongle, e o co
 
 O aplicativo apenas recebe. Respeite a legislação do seu país sobre a escuta de radiocomunicações.
 
-## Notas da versão 0.8.0-alpha (máximo de 500 caracteres)
+## Notas da versão 0.9.0-alpha (máximo de 500 caracteres)
 
-• Scanner refeito: percorre a banda inteira e para nos sinais.
-• Pinça e arraste no waterfall respondem sempre, mesmo sem zoom.
-• Cores, brilho e contraste do waterfall, com ajuste automático.
-• Squelch automático.
-• Bandas de 433 MHz e 915 MHz.
-• USB ou LSB escolhido automaticamente em HF.
-• Memórias com os 22 canais FRS.
+• Scanner: escolha entre a banda atual, uma faixa de X a Y MHz, as memórias salvas ou os 22 canais FRS.
+• O scanner não fica mais preso em portadoras fixas do dongle e detecta sinais mais fracos.
+• Cada memória é varrida no próprio modo, com o nome no resultado.
+• Botão Ignorar, para pular um sinal durante a varredura.

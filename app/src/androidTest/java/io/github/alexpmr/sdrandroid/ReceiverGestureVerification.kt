@@ -576,6 +576,9 @@ class ReceiverGestureVerification : Instrumentation() {
         SystemClock.sleep(4_000)
         screenshot("simulador")
         tap(awaitText("Scanner"))
+        dialogNodes { it.text?.toString() == "O que varrer?" }
+        screenshot("scanner-escolha")
+        clickDialog("Banda 2 m\n144,000 a 148,000 MHz")
         awaitNode { it.text.startsWith("Parado em 145,4300 MHz") }
         tap(awaitText("Próximo sinal"))
         awaitNode { it.text.startsWith("Parado em 145,6500 MHz") }
@@ -595,6 +598,8 @@ class ReceiverGestureVerification : Instrumentation() {
         awaitText("Scanner parado  ·  6 sinais")
         tap(awaitText("Fechar lista"))
         notes.add("OK | varredura da banda | 6 sinais em 2 m, e o toque em ${pick.text} levou o VFO a ${tuned.text}")
+
+        verifyScanTargets()
 
         selectFrequency("145,425")
         awaitRange { it.low < 145_425_000 && it.high > 145_425_000 }
@@ -619,6 +624,62 @@ class ReceiverGestureVerification : Instrumentation() {
         clickDialog("Sair")
         awaitClosed()
         notes.add("OK | botão ✕ | app encerrado e fora dos recentes")
+    }
+
+    private fun verifyScanTargets() {
+        fun choose(target: String) {
+            SystemClock.sleep(700)
+            tap(awaitText("Scanner"))
+            dialogNodes { it.text?.toString() == "O que varrer?" }
+            clickDialog(target)
+        }
+        choose("Faixa de frequências…\nEscolher de X a Y MHz")
+        setDialogField(0, "145,75")
+        setDialogField(1, "145,60")
+        pressDialog("Varrer")
+        dialogNodes { it.text?.toString() == "Faixa em MHz" }
+        setDialogField(0, "145,60")
+        setDialogField(1, "145,75")
+        SystemClock.sleep(500)
+        screenshot("scanner-faixa")
+        clickDialog("Varrer")
+        awaitNode { it.text.startsWith("Varrendo 145,600 a 145,750 MHz") }
+        tap(awaitText("Só lista os sinais"))
+        awaitNode { it.text.startsWith("Parado em 145,6500 MHz") }
+        tap(awaitText("Ignorar"))
+        awaitNode { it.text.startsWith("Parado em 145,7200 MHz") }
+        tap(awaitText("Ignorar"))
+        awaitNode { it.text.startsWith("Varrendo 145,600 a 145,750 MHz") && it.text.endsWith("2 sinais") }
+        SystemClock.sleep(4_000)
+        awaitNode { it.text.startsWith("Varrendo 145,600 a 145,750 MHz") && it.text.endsWith("2 sinais") }
+        tap(awaitText("Parar scanner"))
+        notes.add("OK | varredura de faixa | limites invertidos recusados, 145,60 a 145,75 MHz com 2 sinais, e Ignorar pulou os dois")
+
+        choose("FRS\n22 canais")
+        awaitNode { it.text.startsWith("Varrendo FRS") && it.text.endsWith("nenhum sinal") }
+        SystemClock.sleep(3_000)
+        awaitNode { it.text.startsWith("Varrendo FRS") && it.text.endsWith("nenhum sinal") }
+        screenshot("scanner-frs")
+        tap(awaitText("Parar scanner"))
+
+        press("AM")
+        selectFrequency("145,65")
+        tap(awaitText("Memórias"))
+        pressDialog("Salvar atual")
+        setDialogField(0, "Teste AM")
+        clickDialog("Salvar")
+        press("NFM")
+        selectFrequency("145,43")
+        choose("Memórias salvas\n${DEFAULT_MEMORIES.size + 1} canais")
+        // O simulador também transmite CW em 145,800, onde fica a memória da ISS.
+        awaitNode { it.text.startsWith("Parado em Teste AM") }
+        awaitFrequency { it == 145_650_000L }
+        check(isSelected("AM"))
+        awaitLevel { it > -40 }
+        screenshot("scanner-memorias")
+        tap(awaitText("Parar scanner"))
+        notes.add("OK | varredura de FRS e memórias | nada nos 22 canais vazios, e parou na memória Teste AM no modo dela")
+        press("NFM")
     }
 
     private fun verifyColors() {

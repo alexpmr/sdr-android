@@ -26,6 +26,23 @@ internal interface IqSource : Closeable {
     fun explain(error: Exception): String? = null
 }
 
+/**
+ * Descarta o IQ que já estava a caminho quando a frequência mudou. Lê sem esperar pelo áudio até as amostras
+ * chegarem em tempo real, porque o atraso acumulado no driver pode passar de [IqSource.settleBlocks].
+ */
+internal fun IqSource.discardStale(i: FloatArray, q: FloatArray, now: () -> Long, stopped: () -> Boolean) {
+    if (settleBlocks == 0) return
+    val start = now()
+    val settle = maxOf(settleBlocks * 20L, 160L)
+    while (!stopped()) {
+        val before = now()
+        read(i, q)
+        val after = now()
+        val waited = after - before >= 4
+        if (after - start >= settle && waited || after - start >= 3_000) return
+    }
+}
+
 internal open class RtlTcpSource(private val endpoint: Endpoint) : IqSource {
     override val rate = 960_000
     override val settleBlocks = 3
