@@ -34,12 +34,41 @@ internal val BANDS = listOf(
     Band("2 m", 144_000_000L..148_000_000L, RadioMode.NFM, 5_000, 146_520_000),
     Band("Marítimo", 156_000_000L..162_050_000L, RadioMode.NFM, 25_000, 156_800_000),
     Band("1,25 m", 220_000_000L..225_000_000L, RadioMode.NFM, 5_000, 223_500_000),
+    // Dentro dos 70 cm, por isso vem antes: a primeira banda que contém a frequência é a que vale.
+    Band("433 MHz", 433_050_000L..434_790_000L, RadioMode.NFM, 5_000, 433_920_000),
     Band("70 cm", 430_000_000L..440_000_000L, RadioMode.NFM, 12_500, 435_000_000),
     Band("PMR", 462_500_000L..467_750_000L, RadioMode.NFM, 12_500, 462_562_500),
+    Band("915 MHz", 902_000_000L..928_000_000L, RadioMode.NFM, 12_500, 915_000_000),
     Band("23 cm", 1_240_000_000L..1_300_000_000L, RadioMode.NFM, 25_000, 1_294_500_000)
 )
 
 internal fun bandFor(frequency: Long): Band? = BANDS.firstOrNull { frequency in it.range }
+
+private fun conventionalSideband(frequency: Long) = if (frequency < 10_000_000) RadioMode.LSB else RadioMode.USB
+
+/**
+ * Modo ao mudar de frequência em HF, ou ao sair dele: o da banda, ou a faixa lateral de costume fora dela. O modo escolhido
+ * à mão continua enquanto a sintonia não sai da mesma banda.
+ */
+internal fun modeFor(current: Tuning, frequency: Long): RadioMode {
+    val band = bandFor(frequency)
+    if (frequency >= HF_LIMIT) return if (current.frequency < HF_LIMIT && band != null) band.mode else current.mode
+    if (band != null) return if (band == bandFor(current.frequency)) current.mode else band.mode
+    return when (current.mode) {
+        RadioMode.USB, RadioMode.LSB ->
+            if (conventionalSideband(frequency) == conventionalSideband(current.frequency)) current.mode
+            else conventionalSideband(frequency)
+        RadioMode.NFM, RadioMode.WFM -> if (current.frequency >= HF_LIMIT) RadioMode.AM else current.mode
+        else -> current.mode
+    }
+}
+
+/** Modo ao tocar numa banda de HF: o dela, salvo se o último uso foi em CW, AM, DSB ou RAW. */
+internal fun modeFor(band: Band, last: RadioMode): RadioMode =
+    if (band.start < HF_LIMIT && last in setOf(RadioMode.USB, RadioMode.LSB, RadioMode.NFM, RadioMode.WFM)) band.mode
+    else last
+
+private const val HF_LIMIT = 30_000_000L
 
 internal val STEPS = listOf<Long>(
     10, 50, 100, 500, 1_000, 2_500, 5_000, 6_250, AIR_STEP, 9_000, 10_000, 12_500, 25_000, 50_000, 100_000
@@ -81,6 +110,16 @@ internal data class Memory(val name: String, val frequency: Long, val mode: Radi
 
         fun decodeAll(text: String): List<Memory> = text.lines().mapNotNull(::decode)
     }
+}
+
+/** Canais do rádio comunicador FRS, os mesmos do app para PC. */
+internal val FRS_CHANNELS = List(22) { index ->
+    val frequency = when (index) {
+        in 0..6 -> 462_562_500L + index * 25_000
+        in 7..13 -> 467_562_500L + (index - 7) * 25_000
+        else -> 462_550_000L + (index - 14) * 25_000
+    }
+    Memory("FRS ${index + 1}", frequency, RadioMode.NFM, 11_000)
 }
 
 /** Exemplos iniciais, os mesmos do app para PC. */

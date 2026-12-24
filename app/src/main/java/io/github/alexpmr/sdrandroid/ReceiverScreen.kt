@@ -39,7 +39,8 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
                 mode = mode,
                 volume = prefs.getFloat("volume", 0.55f).coerceIn(0f, 1f),
                 squelch = prefs.getFloat("squelch", -999f).takeIf { it in -90f..-20f },
-                width = savedWidth(mode)
+                width = savedWidth(mode),
+                autoSquelch = prefs.getBoolean("squelch.auto", false)
             )
         }
     private var chosenStep = prefs.getLong("step", 0).takeIf { it in STEPS }
@@ -57,6 +58,9 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
     internal var openAudioInput: () -> AudioInput = ::MicrophoneInput
     private var session = 0
     private var scanning = false
+    private var bandScan: BandScan? = null
+    private var stopOnSignal = prefs.getBoolean("scan.stop", true)
+    private var lastFrame: RadioFrame? = null
     private var scanUpdated = 0L
     private var displayedHits = emptyList<Pair<Long, Int>>()
     private val audioManager = activity.getSystemService(AudioManager::class.java)
@@ -67,7 +71,7 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         }
         .build()
 
-    private val plot = SpectrumView(activity, ::updateZoom) { moveTo(it) }
+    private val plot = SpectrumView(activity, ::updateZoom, ::moveCapture, ::showLevels) { moveTo(it) }
     private val title = label(getString(R.string.app_name), 19f, SPLASH_WHITE, true)
     private val status = label("DESLIGADO", 11f, SPLASH_MUTED, true)
     private val sourceButton = control("") { showSourcePicker() }
@@ -88,13 +92,24 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
     }
     private val signal = label("", 12f, SPLASH_MUTED).apply { gravity = Gravity.CENTER }
     private val squelch = control("Squelch") { showSquelchPicker() }
-    private val zoomButton = control("Zoom 1×") { plot.resetZoom() }.apply {
+    private val zoomButton = compact { resetZoom() }.apply {
+        text = "Zoom 1×"
         contentDescription = "Restaurar zoom do espectro"
     }
-    private val scanButton = control("Scanner") { toggleScanner() }
-    private val autoButton = control("Auto sintonia") { autoTune() }
+    private val scanButton = compact { toggleScanner() }.apply { text = "Scanner" }
+    private val autoButton = compact { autoTune() }
+    private val colorsButton = compact { toggleColors() }.apply {
+        text = "Cores"
+        contentDescription = "Cores, brilho e contraste do waterfall"
+    }
     private val scanStatus = label("", 13f, SPLASH_MUTED)
     private val scanHits = row { }
+    private val scanStop = compact { toggleStopOnSignal() }
+    private val scanNext = compact { nextSignal() }
+    private val scanOptions = row {
+        addView(scanStop, LinearLayout.LayoutParams(0, dp(41), 1.5f))
+        addView(scanNext, LinearLayout.LayoutParams(0, dp(41), 1f).apply { marginStart = dp(5) })
+    }
     private val scanPanel = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
         visibility = GONE
@@ -102,6 +117,36 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         addView(HorizontalScrollView(activity).apply {
             isHorizontalScrollBarEnabled = false
             addView(scanHits)
+        }, spaced(5))
+        addView(scanOptions, spaced(5))
+    }
+    private val paletteButtons = WaterfallPalette.entries.associateWith { palette ->
+        control(palette.label) { selectPalette(palette) }
+    }
+    private val autoLevels = control("Automático") { setLevels(null) }.apply {
+        contentDescription = "Brilho e contraste automáticos"
+    }
+    private val brightness = slider("Brilho do waterfall", 0) { setLevels(WaterfallLevels.of(it, contrast.progress)) }
+    private val contrast: SeekBar = slider("Contraste do waterfall", 0) { setLevels(WaterfallLevels.of(brightness.progress, it)) }
+    private val colorsPanel = LinearLayout(activity).apply {
+        orientation = LinearLayout.VERTICAL
+        visibility = GONE
+        addView(horizontalScroll {
+            for (button in paletteButtons.values) {
+                addView(button, LinearLayout.LayoutParams(-2, dp(41)).apply { marginEnd = dp(5) })
+            }
+        })
+        addView(row {
+            addView(LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                for ((name, bar) in listOf("Brilho" to brightness, "Contraste" to contrast)) {
+                    addView(row {
+                        addView(label(name, 13f, SPLASH_MUTED), LinearLayout.LayoutParams(dp(66), -2))
+                        addView(bar, LinearLayout.LayoutParams(0, dp(38), 1f))
+                    })
+                }
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(autoLevels, LinearLayout.LayoutParams(-2, dp(42)).apply { marginStart = dp(8) })
         }, spaced(5))
     }
     private val modeButtons = RadioMode.entries.associateWith { mode ->
@@ -130,20 +175,11 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
     private val memoryButton = control("Memórias") { showMemories() }
     private val volume = row {
         addView(label("Volume", 13f, SPLASH_MUTED))
-        addView(SeekBar(activity).apply {
-            max = 100
-            progress = (tuning.volume * 100).roundToInt()
-            contentDescription = "Volume do receptor"
-            progressTintList = ColorStateList.valueOf(ACCENT)
-            thumbTintList = ColorStateList.valueOf(ACCENT)
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(view: SeekBar, value: Int, fromUser: Boolean) {
-                    if (fromUser) changeTuning(tuning.copy(volume = value / 100f))
-                }
-                override fun onStartTrackingTouch(view: SeekBar) = Unit
-                override fun onStopTrackingTouch(view: SeekBar) = Unit
-            })
-        }, LinearLayout.LayoutParams(0, dp(38), 1f))
+        addView(
+            slider("Volume do receptor", (tuning.volume * 100).roundToInt()) {
+                changeTuning(tuning.copy(volume = it / 100f))
+            }, LinearLayout.LayoutParams(0, dp(38), 1f)
+        )
     }
     private val presets = horizontalScroll {
         for (preset in DEMO_PRESETS) {
@@ -198,10 +234,11 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         val plotHeight = (resources.configuration.screenHeightDp * 0.36).roundToInt().coerceIn(218, 350)
         content.addView(plot, LinearLayout.LayoutParams(-1, dp(plotHeight)).apply { topMargin = dp(12) })
         content.addView(row {
-            for (control in listOf(zoomButton, scanButton, autoButton)) {
+            for (control in listOf(zoomButton, scanButton, autoButton, colorsButton)) {
                 addView(control, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(5) })
             }
         }, spaced(8))
+        content.addView(colorsPanel, spaced(7))
         content.addView(scanPanel, spaced(7))
 
         content.addView(tunerOptions, spaced(8))
@@ -240,7 +277,9 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         sstv.radioStopped()
         audioManager.abandonAudioFocusRequest(audioFocus)
         plot.clear()
-        if (scanning) setScanner(false)
+        lastFrame = null
+        setScanner(false)
+        scanPanel.visibility = GONE
         signal.text = levelText(null)
         status.text = "DESLIGADO"
         status.setTextColor(SPLASH_MUTED)
@@ -348,7 +387,9 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
                 activity.runOnUiThread {
                     val latest = pending.getAndSet(null)
                     if (session == token && latest != null) {
+                        lastFrame = latest
                         plot.render(latest)
+                        advanceScan(latest)
                         refreshScanner()
                         val level = levelText(latest)
                         if (signal.text.toString() != level) signal.text = level
@@ -361,6 +402,7 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
     private fun levelText(frame: RadioFrame?): String {
         val level = "${frame?.levelDb?.roundToInt() ?: "—"} dBFS"
         if (scale == SpectrumScale.RF) {
+            if (frame?.tuned == false) return "VFO fora da faixa recebida. Toque em Zoom para voltar a ele"
             return "Nível RF  ·  $level" + if (frame?.squelchOpen == false) "  ·  silenciado" else ""
         }
         return "Áudio  ·  $level" +
@@ -421,6 +463,7 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         val radio = if (scale == SpectrumScale.RF) VISIBLE else GONE
         for (view in listOf(bands, modes, tunerOptions, memoryButton, squelch, volume)) view.visibility = radio
         autoButton.text = if (scale == SpectrumScale.RF) "Auto sintonia" else "Ir ao pico"
+        loadColors()
         signal.text = levelText(null)
     }
 
@@ -500,12 +543,11 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
 
     private fun showSquelchPicker() {
         val thresholds = listOf(null, -75f, -60f, -45f, -30f)
+        val options = listOf("Automático") + thresholds.map { if (it == null) "Aberto" else "${it.toInt()} dBFS" }
+        val selected = if (tuning.autoSquelch) 0 else thresholds.indexOf(tuning.squelch) + 1
         AlertDialog.Builder(activity).setTitle("Squelch")
-            .setSingleChoiceItems(
-                thresholds.map { if (it == null) "Aberto" else "${it.toInt()} dBFS" }.toTypedArray(),
-                thresholds.indexOf(tuning.squelch)
-            ) { dialog, which ->
-                changeTuning(tuning.copy(squelch = thresholds[which]))
+            .setSingleChoiceItems(options.toTypedArray(), selected) { dialog, which ->
+                changeTuning(tuning.copy(autoSquelch = which == 0, squelch = thresholds.getOrNull(which - 1)))
                 dialog.dismiss()
             }.setNegativeButton("Cancelar", null).show()
     }
@@ -522,7 +564,8 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
             audioMarker = target
             updateTuner()
         } else {
-            changeTuning(tuning.copy(frequency = target))
+            val mode = modeFor(tuning, target)
+            if (mode == tuning.mode) changeTuning(tuning.copy(frequency = target)) else recall(target, mode)
         }
     }
 
@@ -541,7 +584,8 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
     private fun selectBand(band: Band) {
         val last = prefs.getString("band.${band.name}", null)?.let(Memory::decode)
             ?.takeIf { it.frequency in band.range && band != bandFor(tuning.frequency) }
-        recall(last ?: Memory("", band.start, band.mode))
+        val mode = modeFor(band, last?.mode ?: band.mode)
+        recall(if (last?.mode == mode) last else Memory("", last?.frequency ?: band.start, mode))
     }
 
     private fun swapVfo() {
@@ -581,11 +625,21 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
     private fun showMemories() {
         val sorted = memories.sortedBy { it.frequency }
         AlertDialog.Builder(activity).setTitle(if (sorted.isEmpty()) "Nenhuma memória salva" else "Memórias")
-            .setItems(sorted.map { "${it.name}\n${mhz(it.frequency, 4)} MHz  ·  ${it.mode.label}" }.toTypedArray()) { _, which ->
-                recall(sorted[which])
+            .setItems((listOf("FRS  ›\n${FRS_CHANNELS.size} canais prontos") + sorted.map(::describe)).toTypedArray()) { _, which ->
+                if (which == 0) showFrsChannels() else recall(sorted[which - 1])
             }
             .setPositiveButton("Salvar atual") { _, _ -> showMemoryInput() }
             .setNeutralButton("Excluir") { _, _ -> showMemoryRemoval(sorted) }
+            .setNegativeButton("Fechar", null).show()
+    }
+
+    private fun describe(memory: Memory) =
+        "${memory.name}\n${mhz(memory.frequency, 4)} MHz  ·  ${memory.mode.label}"
+
+    private fun showFrsChannels() {
+        AlertDialog.Builder(activity).setTitle("Canais FRS")
+            .setItems(FRS_CHANNELS.map(::describe).toTypedArray()) { _, which -> recall(FRS_CHANNELS[which]) }
+            .setPositiveButton("Voltar") { _, _ -> showMemories() }
             .setNegativeButton("Fechar", null).show()
     }
 
@@ -624,13 +678,17 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         prefs.edit().putString("memories", value.joinToString("\n") { it.encode() }).apply()
     }
 
-    private fun changeTuning(value: Tuning) {
+    private fun changeTuning(value: Tuning, byScanner: Boolean = false) {
         if (value == tuning) return
         val previous = current()
+        // Quem sintoniza à mão assume o controle; volume e squelch não interrompem a varredura.
+        val retuned = previous != Memory("", value.frequency, value.mode, value.width)
+        if (retuned && !byScanner && bandScan != null) setScanner(false)
         tuning = value
         (engine as? ReceiverEngine)?.tuning = value
         prefs.edit().putLong("frequency", value.frequency).putString("mode", value.mode.name)
             .putFloat("volume", value.volume).putFloat("squelch", value.squelch ?: -999f)
+            .putBoolean("squelch.auto", value.autoSquelch)
             .apply {
                 for (memory in listOf(previous, current())) {
                     bandFor(memory.frequency)?.let { putString("band.${it.name}", memory.encode()) }
@@ -645,7 +703,7 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         val display = scale.label(if (audio) audioMarker else tuning.frequency)
         frequency.text = display
         frequency.contentDescription = "Ajustar frequência. $display"
-        squelch.text = tuning.squelch?.let { "SQL  ${it.toInt()}" } ?: "SQL  aberto"
+        squelch.text = if (tuning.autoSquelch) "SQL  auto" else tuning.squelch?.let { "SQL  ${it.toInt()}" } ?: "SQL  aberto"
         for ((mode, button) in modeButtons) highlight(button, mode == tuning.mode)
         val band = bandFor(tuning.frequency)
         for ((option, button) in bandButtons) highlight(button, option == band)
@@ -659,9 +717,6 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         vfoButton.contentDescription = "${vfoButton.text}. Trocar para ${mhz(otherVfo.frequency, 4)} MHz"
         widthButton.text = "Filtro ${hertz(tuning.width.toLong())}"
         stepButton.text = "Passo ${hertz(currentStep)}"
-        val autoAvailable = audio || tuning.mode != RadioMode.USB && tuning.mode != RadioMode.LSB
-        autoButton.isEnabled = autoAvailable
-        autoButton.alpha = if (autoAvailable) 1f else 0.5f
         if (audio) plot.setMarker(audioMarker, 0..0) { (it / AUDIO_STEP).roundToLong() * AUDIO_STEP }
         else {
             val step = currentStep
@@ -678,6 +733,58 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         refreshScanner()
     }
 
+    private fun resetZoom() {
+        plot.resetZoom()
+        if (lastFrame?.tuned == false) {
+            (engine as? ReceiverEngine)?.moveCenter(captureCenter(tuning.frequency))
+        }
+    }
+
+    /** O gráfico foi arrastado além do IQ recebido: recebe a outra região, com o VFO onde está. */
+    private fun moveCapture(center: Long) {
+        if (bandScan != null) setScanner(false)
+        (engine as? ReceiverEngine)?.moveCenter(center)
+    }
+
+    private fun toggleColors() {
+        val open = colorsPanel.visibility != VISIBLE
+        colorsPanel.visibility = if (open) VISIBLE else GONE
+        highlight(colorsButton, open)
+    }
+
+    private fun selectPalette(palette: WaterfallPalette) {
+        plot.palette = palette
+        prefs.edit().putString("palette", palette.name).apply()
+        for ((option, button) in paletteButtons) highlight(button, option == palette)
+    }
+
+    /** Nulo liga o ajuste automático. */
+    private fun setLevels(value: WaterfallLevels?) {
+        plot.autoLevels = value == null
+        value?.let { plot.levels = it }
+        highlight(autoLevels, value == null)
+        prefs.edit().putBoolean("levels.auto.$scale", value == null)
+            .putInt("levels.brightness.$scale", brightness.progress)
+            .putInt("levels.contrast.$scale", contrast.progress).apply()
+    }
+
+    /** O ajuste manual do rádio não serve para o microfone, por isso cada um guarda o seu. */
+    private fun loadColors() {
+        selectPalette(WaterfallPalette.entries.firstOrNull { it.name == prefs.getString("palette", null) }
+            ?: WaterfallPalette.PT2VHF)
+        brightness.progress = prefs.getInt("levels.brightness.$scale", 60)
+        contrast.progress = prefs.getInt("levels.contrast.$scale", 50)
+        setLevels(
+            if (prefs.getBoolean("levels.auto.$scale", true)) null
+            else WaterfallLevels.of(brightness.progress, contrast.progress)
+        )
+    }
+
+    private fun showLevels(levels: WaterfallLevels) {
+        brightness.progress = levels.brightness
+        contrast.progress = levels.contrast
+    }
+
     private fun toggleScanner() {
         if (!scanning && engine == null) {
             showMessage("Ligue a recepção para usar o scanner.")
@@ -687,10 +794,76 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
     }
 
     private fun setScanner(enabled: Boolean) {
+        val receiver = engine as? ReceiverEngine
+        val interrupted = bandScan
+        bandScan = null
+        receiver?.muted = false
+        // Entre um sinal e outro a captura está longe do VFO.
+        if (interrupted != null && interrupted.listening == null) receiver?.moveCenter(captureCenter(tuning.frequency))
         scanning = enabled
         scanButton.text = if (enabled) "Parar scanner" else "Scanner"
-        scanPanel.visibility = if (enabled) VISIBLE else GONE
+        if (enabled && receiver != null) {
+            val center = lastFrame?.center ?: captureCenter(tuning.frequency)
+            val reach = (receiver.rate * 0.4).toLong()
+            bandScan = BandScan(
+                bandFor(tuning.frequency)?.range ?: (center - reach..center + reach),
+                receiver.rate, center, defaultStep(tuning), tuning.width, stopOnSignal
+            ) { SpectrumScanner.place(it, tuning) }.also { follow(it.begin(SystemClock.uptimeMillis())) }
+        }
+        scanOptions.visibility = if (receiver == null) GONE else VISIBLE
+        scanPanel.visibility = if (enabled || interrupted != null && displayedHits.isNotEmpty()) VISIBLE else GONE
+        updateScanOptions()
         if (enabled) refreshScanner(force = true)
+        else interrupted?.let { scanStatus.text = "Scanner parado  ·  ${countSignals(it.hits.size)}" }
+    }
+
+    private fun updateScanOptions() {
+        scanStop.text = if (stopOnSignal) "Para nos sinais" else "Só lista os sinais"
+        scanStop.contentDescription = "${scanStop.text}. Tocar para mudar"
+        highlight(scanStop, stopOnSignal)
+        scanNext.text = if (bandScan == null) "Fechar lista" else "Próximo sinal"
+    }
+
+    private fun toggleStopOnSignal() {
+        stopOnSignal = !stopOnSignal
+        prefs.edit().putBoolean("scan.stop", stopOnSignal).apply()
+        bandScan?.let {
+            it.stopOnSignal = stopOnSignal
+            if (!stopOnSignal && it.listening != null) follow(it.skip(SystemClock.uptimeMillis()))
+        }
+        updateScanOptions()
+    }
+
+    private fun nextSignal() {
+        val scan = bandScan
+        if (scan == null) scanPanel.visibility = GONE
+        else follow(scan.skip(SystemClock.uptimeMillis()))
+    }
+
+    private fun advanceScan(frame: RadioFrame) {
+        bandScan?.feed(frame, SystemClock.uptimeMillis())?.let(::follow)
+    }
+
+    private fun follow(action: BandScan.Action) {
+        val receiver = engine as? ReceiverEngine ?: return
+        receiver.muted = action is BandScan.Action.Move
+        when (action) {
+            is BandScan.Action.Move -> receiver.moveCenter(action.center)
+            is BandScan.Action.Listen -> changeTuning(tuning.copy(frequency = action.frequency), byScanner = true)
+        }
+    }
+
+    private fun scanCaption(scan: BandScan): String {
+        val listening = scan.listening
+        val state = if (listening != null) "Parado em ${scale.label(listening, 4)}"
+            else "Varrendo ${mhz(scan.range.first, 3)} a ${mhz(scan.range.last, 3)} MHz"
+        return "$state  ·  ${countSignals(scan.hits.size)}"
+    }
+
+    private fun countSignals(count: Int) = when (count) {
+        0 -> "nenhum sinal"
+        1 -> "1 sinal"
+        else -> "$count sinais"
     }
 
     private fun refreshScanner(force: Boolean = false) {
@@ -698,12 +871,14 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         val now = SystemClock.uptimeMillis()
         if (!force && now - scanUpdated < 400) return
         scanUpdated = now
-        val hits = signals()
+        val scan = bandScan
+        val hits = scan?.hits?.map { it.frequency to it.levelDb.roundToInt() } ?: signals()
             .take(8)
             .map { frequencyOf(it) to it.levelDb.roundToInt() }
             .distinctBy { it.first }
             .sortedBy { it.first }
         val caption = when {
+            scan != null -> scanCaption(scan)
             plot.visibleWindow() == null -> "Aguardando sinal"
             hits.isEmpty() -> "Nenhum sinal nesta janela"
             hits.size == 1 -> "1 sinal nesta janela"
@@ -736,7 +911,7 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
 
     private fun frequencyOf(hit: SignalHit): Long =
         if (scale == SpectrumScale.AUDIO) hit.frequency.coerceIn(scale.range)
-        else SpectrumScanner.tune(hit, tuning.mode)
+        else SpectrumScanner.place(hit, tuning)
 
     private fun autoTune() {
         val window = plot.visibleWindow()
@@ -761,6 +936,22 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
     private fun showMessage(value: String?) {
         message.text = value.orEmpty()
         message.visibility = if (value == null) GONE else VISIBLE
+    }
+
+    /** [action] só recebe mudanças feitas com o dedo. */
+    private fun slider(description: String, value: Int, action: (Int) -> Unit) = SeekBar(activity).apply {
+        max = 100
+        progress = value
+        contentDescription = description
+        progressTintList = ColorStateList.valueOf(ACCENT)
+        thumbTintList = ColorStateList.valueOf(ACCENT)
+        setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(view: SeekBar, value: Int, fromUser: Boolean) {
+                if (fromUser) action(value)
+            }
+            override fun onStartTrackingTouch(view: SeekBar) = Unit
+            override fun onStopTrackingTouch(view: SeekBar) = Unit
+        })
     }
 
     private fun horizontalScroll(content: LinearLayout.() -> Unit) = HorizontalScrollView(activity).apply {

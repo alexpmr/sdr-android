@@ -11,7 +11,7 @@ kotlin {
         srcDir '../app/src/main/java'
         srcDir projectDir
         include '*.kt'
-        for (name in ['RadioModels', 'Bands', 'IqSources', 'RadioDsp', 'SpectrumNavigation', 'AudioAnalysis', 'UsbDriver', 'SstvDecoder', 'SstvWav']) {
+        for (name in ['RadioModels', 'Bands', 'IqSources', 'RadioDsp', 'SpectrumNavigation', 'Waterfall', 'BandScan', 'AudioAnalysis', 'UsbDriver', 'SstvDecoder', 'SstvWav']) {
             include "io/github/alexpmr/sdrandroid/${name}.kt"
         }
     }

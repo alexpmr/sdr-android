@@ -16,53 +16,83 @@ internal data class SpectrumWindow(val low: Double, val high: Double) {
 internal class SpectrumViewport {
     private var captureCenter = 0L
     private var captureRate = 1
-    private var middle = 0.5
+    private var middle = 0.0
     private var fraction = 1.0
     val zoom get() = 1.0 / fraction
-    val leftFraction get() = middle - fraction / 2
-    val rightFraction get() = middle + fraction / 2
-    val window: SpectrumWindow
-        get() {
-            val start = captureCenter - captureRate / 2.0
-            return SpectrumWindow(start + captureRate * leftFraction, start + captureRate * rightFraction)
+    private val captureLow get() = captureCenter - captureRate / 2.0
+    private val width get() = captureRate * fraction
+    val window get() = SpectrumWindow(middle - width / 2, middle + width / 2)
+
+    /** Quanto a janela passou do IQ recebido, em Hz. Só deixa de ser zero depois de [pan]. */
+    val overflow: Double
+        get() = window.let {
+            val left = it.low - captureLow
+            val right = it.high - (captureLow + captureRate)
+            if (left < -1) left else if (right > 1) right else 0.0
         }
 
-    fun setCapture(center: Long, rate: Int) {
-        if (captureCenter == center && captureRate == rate) return
+    /** Centro de captura que volta a cobrir a janela. */
+    val wantedCenter: Long
+        get() = (captureCenter + overflow).roundToLong().coerceIn(MIN_FREQUENCY, MAX_FREQUENCY)
+
+    /** Muda o IQ recebido e mantém a frequência em vista. [hold] preserva a janela que saiu dele. */
+    fun setCapture(center: Long, rate: Int, hold: Boolean = false) {
+        if (captureRate != rate) middle = center.toDouble()
         captureCenter = center
         captureRate = rate
-        middle = 0.5
+        if (!hold) setMiddle(middle)
     }
 
-    fun pinch(factor: Double, focalFraction: Double) {
+    fun show(frequency: Long) {
+        if (frequency.toDouble() !in window.low..window.high) setMiddle(frequency.toDouble())
+    }
+
+    fun pinch(factor: Double, focalFraction: Double, free: Boolean = false) {
         if (!factor.isFinite() || factor <= 0) return
         val focal = focalFraction.coerceIn(0.0, 1.0)
-        val anchor = leftFraction + fraction * focal
+        val anchor = window.frequencyAt(focal)
         fraction = (fraction / factor).coerceIn(1.0 / 16, 1.0)
-        setMiddle(anchor + fraction * (0.5 - focal))
+        val target = anchor + width * (0.5 - focal)
+        if (free) middle = target else setMiddle(target)
     }
 
     fun drag(deltaFraction: Double) {
-        setMiddle(middle - deltaFraction * fraction)
+        setMiddle(middle - deltaFraction * width)
+    }
+
+    /** Arraste que pode passar da borda do IQ recebido. */
+    fun pan(deltaFraction: Double) {
+        middle = (middle - deltaFraction * width).coerceIn(MIN_FREQUENCY.toDouble(), MAX_FREQUENCY.toDouble())
     }
 
     fun reset() {
         fraction = 1.0
-        middle = 0.5
+        middle = captureCenter.toDouble()
     }
 
     private fun setMiddle(value: Double) {
-        middle = value.coerceIn(fraction / 2, 1.0 - fraction / 2)
+        val slack = captureRate * (1 - fraction) / 2
+        middle = value.coerceIn(captureCenter - slack, captureCenter + slack)
     }
 }
 
-internal data class SignalHit(val frequency: Long, val levelDb: Float)
+internal data class SignalHit(
+    val frequency: Long,
+    val levelDb: Float,
+    val low: Long = frequency,
+    val high: Long = frequency
+)
 
 internal object SpectrumScanner {
+    /** Destaque sobre o piso, em dB: um só cálculo da FFT varia muito mais que a média usada no rádio. */
+    const val SINGLE_SNR = 19f
+    const val RADIO_SNR = 11f
+    private const val DC_GUARD = 3_000
+
     fun find(frame: RadioFrame, window: SpectrumWindow, mode: RadioMode): List<SignalHit> =
         find(frame, window, mode.defaultWidth)
 
-    fun find(frame: RadioFrame, window: SpectrumWindow, bandwidth: Int): List<SignalHit> {
+    fun find(frame: RadioFrame, window: SpectrumWindow, bandwidth: Int, snr: Float = SINGLE_SNR): List<SignalHit> {
         val levels = frame.spectrum
         if (levels.size < 8) return emptyList()
         val binHz = frame.rate.toDouble() / levels.size
@@ -73,7 +103,7 @@ internal object SpectrumScanner {
 
         val background = levels.copyOfRange(first, last + 1).apply { sort() }
         val floorDb = background[background.size / 3]
-        val threshold = maxOf(-91f, floorDb + 15f)
+        val threshold = maxOf(-105f, floorDb + maxOf(snr - 4, 8f))
         val gap = ceil(maxOf(binHz * 2, bandwidth * 0.32) / binHz).toInt()
         val hits = mutableListOf<SignalHit>()
         var groupStart = -1
@@ -90,9 +120,15 @@ internal object SpectrumScanner {
                 power += weight
                 position += bin * weight
             }
-            if (power > 0 && peak >= floorDb + 19f) {
-                hits += SignalHit((captureLow + binHz * position / power).roundToLong(), peak)
-            }
+            if (power <= 0 || peak < floorDb + snr) return
+            val frequency = (captureLow + binHz * position / power).roundToLong()
+            // Um traço fino no centro é o pico de DC do próprio dongle.
+            if (frame.scale == SpectrumScale.RF && abs(frequency - frame.center) < DC_GUARD &&
+                (groupEnd - groupStart) * binHz < DC_GUARD) return
+            hits += SignalHit(
+                frequency, peak,
+                (captureLow + binHz * groupStart).roundToLong(), (captureLow + binHz * groupEnd).roundToLong()
+            )
         }
 
         for (bin in first..last) {
@@ -122,9 +158,15 @@ internal object SpectrumScanner {
         return nearest?.takeIf { abs(it.frequency - reference) <= neighborhood } ?: hits.firstOrNull()
     }
 
-    fun tune(hit: SignalHit, mode: RadioMode): Long {
-        val resolution = if (mode == RadioMode.WFM) 1_000L else 100L
-        return (hit.frequency.toDouble() / resolution).roundToLong()
-            .times(resolution).coerceIn(MIN_FREQUENCY, MAX_FREQUENCY)
+    /** Frequência de sintonia do sinal, no passo da banda. Em USB e LSB, a portadora fica ao lado da voz. */
+    fun place(hit: SignalHit, tuning: Tuning): Long {
+        val raw = when (tuning.mode) {
+            RadioMode.USB -> hit.low - RadioMode.USB.low
+            RadioMode.LSB -> hit.high - RadioMode.LSB.high
+            else -> hit.frequency
+        }
+        val step = defaultStep(tuning)
+        return if (step == AIR_STEP) snapFrequency(raw.toDouble(), step, tuning.mode)
+        else (raw.toDouble() / step).roundToLong().times(step).coerceIn(MIN_FREQUENCY, MAX_FREQUENCY)
     }
 }

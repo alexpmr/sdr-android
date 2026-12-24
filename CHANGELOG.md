@@ -1,5 +1,16 @@
 # Histórico do PT2VHF SDR Tool
 
+## 0.8.0-alpha
+
+- **Scanner** refeito: percorre a banda inteira, para em cada sinal e segue quando ele some. Também pode só listar os sinais, e tocar em um deles o sintoniza. Antes ele olhava apenas a janela visível e exigia sinais muito fortes.
+- Gestos do gráfico refeitos: a pinça aceita os dedos bem próximos, o arraste funciona mesmo inclinado ou sem zoom, e passar da borda recebe a faixa vizinha sem mexer no VFO. O waterfall não se apaga mais na troca de faixa.
+- **Cores**: sete paletas, brilho e contraste do waterfall, com ajuste automático ligado de início.
+- Squelch **Automático**, que acompanha o ruído do canal.
+- Bandas de 433 MHz e 915 MHz.
+- Em HF, o modo passa sozinho para o da banda: LSB até 40 m e USB acima. O modo escolhido à mão vale enquanto a sintonia continua na mesma banda.
+- Categoria **FRS** nas memórias, com os 22 canais prontos.
+- Auto sintonia também em USB e LSB.
+
 ## 0.7.0-alpha
 
 - Seletor com 21 bandas, com modo, filtro e passo próprios e a última frequência de cada uma.

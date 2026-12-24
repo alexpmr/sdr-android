@@ -491,9 +491,9 @@ private fun checkPanLimits(): String {
     viewport.drag(-0.25)
     check(abs(viewport.window.center - 145_430_000) < 0.01)
     viewport.drag(20.0)
-    check(viewport.leftFraction == 0.0)
+    check(abs(viewport.window.low - 145_295_000) < 0.01)
     viewport.drag(-20.0)
-    check(viewport.rightFraction == 1.0)
+    check(abs(viewport.window.high - 145_535_000) < 0.01)
     viewport.setCapture(146_500_000, 960_000)
     check(abs(viewport.window.center - 146_500_000) < 0.01 && viewport.zoom == 4.0)
     return "arraste nos dois sentidos, bordas limitadas ao IQ e escala preservada após ressintonia"
@@ -536,9 +536,192 @@ private fun checkAutoTune(): String {
     val nearby = SignalHit(145_430_082, -20f)
     val hits = listOf(strongest, nearby)
     val chosen = checkNotNull(SpectrumScanner.choose(hits, 145_425_000, window, RadioMode.NFM))
-    check(chosen == nearby && SpectrumScanner.tune(chosen, RadioMode.NFM) == 145_430_100L)
+    check(chosen == nearby && SpectrumScanner.place(chosen, Tuning(145_425_000, RadioMode.NFM)) == 145_430_000L)
     check(SpectrumScanner.choose(hits, 145_500_000, window, RadioMode.NFM) == strongest)
     return "preferiu o sinal perto do VFO e escolheu o mais forte quando não havia candidato perto"
+}
+
+private fun checkFreePan(): String {
+    val viewport = SpectrumViewport()
+    viewport.setCapture(145_415_000, 240_000)
+    viewport.pan(-0.5)
+    check(viewport.overflow == 120_000.0 && viewport.wantedCenter == 145_535_000L)
+    viewport.setCapture(145_415_000, 240_000, hold = true)
+    check(viewport.window.center == 145_535_000.0)
+    viewport.setCapture(viewport.wantedCenter, 240_000)
+    check(viewport.window.center == 145_535_000.0 && viewport.overflow == 0.0)
+    viewport.pan(0.5)
+    viewport.setCapture(145_535_000, 240_000)
+    check(viewport.window.center == 145_535_000.0)
+    viewport.pinch(4.0, 0.5)
+    viewport.show(145_640_000)
+    check(145_640_000.0 in viewport.window.low..viewport.window.high)
+    return "arraste em zoom 1× pede a faixa vizinha e a janela não salta quando ela chega"
+}
+
+private fun checkWaterfall(): String {
+    val levels = WaterfallLevels(-100f, -20f)
+    val colors = WaterfallHistory.colors(WaterfallPalette.GRAY, levels)
+    val history = WaterfallHistory(4)
+    val spectrum = FloatArray(1_000) { if (it == 700) -20f else -100f }
+    history.add(spectrum, 145_000_000, 100_000)
+    history.add(FloatArray(1_000) { if (it == 500) -20f else -100f }, 145_020_000, 100_000)
+    val pixels = IntArray(100 * 4)
+    history.paint(SpectrumWindow(144_970_000.0, 145_070_000.0), colors, 7, pixels, 100)
+    val white = 0xFFFFFFFF.toInt()
+    check(pixels[50] == white && pixels[150] == white) { "o sinal em 145,020 deve ficar na mesma coluna" }
+    check(pixels[149] == 0xFF000000.toInt() && pixels[180] == 7 && pixels[250] == 7)
+    history.add(FloatArray(500) { -100f }, 145_000_000, 100_000)
+    check(history.count == 1)
+    for (palette in WaterfallPalette.entries) check((0..100).all { palette.color(it / 100f) ushr 24 == 255 })
+    for (brightness in 0..100 step 10) for (contrast in 0..100 step 10) {
+        val value = WaterfallLevels.of(brightness, contrast)
+        check(value.brightness == brightness && value.contrast == contrast && value.spanDb >= 15)
+    }
+    val automatic = WaterfallLevels.automatic(FloatArray(2_048) { if (it in 900..950) -30f else -90f + it % 5 })
+    check(automatic.floorDb in -100f..-94f && automatic.topDb in -24f..-20f) { automatic }
+    val quiet = WaterfallLevels.automatic(FloatArray(2_048) { -90f + it % 5 })
+    check(quiet.spanDb >= 38f)
+    return "histórico alinhado após troca de centro, ${WaterfallPalette.entries.size} paletas e ajuste automático"
+}
+
+/** Quadros como os do receptor: média de oito FFTs em quatro blocos. */
+private class ScanBench(val iq: SimulatorSource, private val lag: Int = 0) {
+    private val fft = SpectrumFft()
+    private var center = 0L
+    private var pending = 0
+    private var wanted = 0L
+    var now = 0L
+
+    fun tune(value: Long) {
+        wanted = value
+        pending = lag
+    }
+
+    fun frame(): RadioFrame {
+        if (center != wanted && pending-- <= 0) {
+            center = wanted
+            iq.open(center)
+        }
+        val i = FloatArray(iq.rate / 50)
+        val q = FloatArray(i.size)
+        repeat(4) {
+            iq.read(i, q)
+            fft.accumulate(i, q)
+        }
+        now += 80
+        return RadioFrame(center, iq.rate, fft.average(), -40f, true)
+    }
+}
+
+private fun checkBandScan(): String = SimulatorSource(pace = false).use { iq ->
+    val tuning = Tuning(145_430_000, RadioMode.NFM)
+    val band = checkNotNull(bandFor(tuning.frequency)).range
+    fun scan(stop: Boolean, range: LongRange = band) = BandScan(range, iq.rate, 145_415_000, 5_000, tuning.width, stop) {
+        SpectrumScanner.place(it, tuning)
+    }
+    fun near(hits: List<Long>, frequency: Long) = hits.any { abs(it - frequency) <= 5_000 }
+
+    val listing = scan(stop = false)
+    val bench = ScanBench(iq, lag = 1)
+    fun obey(action: BandScan.Action?) {
+        if (action is BandScan.Action.Move) bench.tune(action.center)
+    }
+    obey(listing.begin(0))
+    while (listing.sweeps < 2) {
+        obey(listing.feed(bench.frame(), bench.now))
+        check(bench.now < 120_000) { "a varredura não terminou" }
+    }
+    val found = listing.hits.map { it.frequency }
+    for (preset in DEMO_PRESETS.filter { it.frequency in band }) check(near(found, preset.frequency)) { "${preset.name}: $found" }
+    check(found.all { hit -> DEMO_PRESETS.any { abs(it.frequency - hit) <= 5_000 } }) { "sinal falso em $found" }
+    val duration = bench.now / 2
+
+    val stopping = scan(stop = true)
+    val stops = mutableListOf<Long>()
+    obey(stopping.begin(bench.now))
+    repeat(1_500) {
+        when (val action = stopping.feed(bench.frame(), bench.now)) {
+            is BandScan.Action.Listen -> {
+                stops += action.frequency
+                obey(stopping.skip(bench.now))
+            }
+            else -> obey(action)
+        }
+    }
+    check(stops.size >= 6 && stops.zipWithNext().all { (a, b) -> a != b }) { stops }
+
+    val silent = scan(stop = true, range = 146_000_000L..148_000_000L)
+    obey(silent.begin(bench.now))
+    while (silent.sweeps < 2) obey(silent.feed(bench.frame(), bench.now).also { check(it !is BandScan.Action.Listen) })
+    check(silent.hits.isEmpty()) { silent.hits }
+    "2 m em ${duration / 1000.0} s por passagem, ${found.size} sinais, paradas em ordem e nenhum sinal falso"
+}
+
+private fun checkScanResume(): String {
+    val rate = 240_000
+    val center = 433_920_000L
+    fun frame(active: Boolean) = RadioFrame(center, rate, FloatArray(2_048) { bin ->
+        if (active && abs(bin - 1_200) < 30) -40f else -90f + bin % 4
+    }, -40f, true)
+    val scan = BandScan(center - 90_000..center + 90_000, rate, center, 5_000, 14_000, true) { it.frequency }
+    check(scan.begin(0) == BandScan.Action.Move(center))
+    var now = 0L
+    fun feed(active: Boolean): BandScan.Action? { now += 80; return scan.feed(frame(active), now) }
+    val stopped = generateSequence { feed(true) ?: Unit }.take(10).first { it != Unit }
+    check(stopped is BandScan.Action.Listen && abs(stopped.frequency - (center + 20_600)) < 1_000) { stopped }
+    repeat(100) { check(feed(true) == null) }
+    val since = now
+    while (feed(false) == null) check(now - since < 5_000)
+    check(now - since in 1_900..2_300 && scan.listening == null)
+    return "ficou no sinal enquanto durou e seguiu ${now - since} ms depois de ele sumir"
+}
+
+private fun checkAutoSquelch(): String {
+    val results = mutableListOf<String>()
+    for (rate in listOf(240_000, 960_000)) for (mode in listOf(RadioMode.NFM, RadioMode.AM, RadioMode.USB, RadioMode.CW, RadioMode.WFM)) {
+        val random = java.util.Random(7)
+        val dsp = ChannelDsp(rate, 15_000, mode)
+        val noise = NoiseSquelch()
+        val fft = SpectrumFft()
+        val audio = FloatArray(AUDIO_RATE / 50)
+        val middle = 15_000 + (mode.low + mode.high) / 2.0
+        var phase = 0.0
+        fun open(amplitude: Double, blocks: Int): Int {
+            var opened = 0
+            repeat(blocks) { block ->
+                val i = FloatArray(rate / 50) { (random.nextGaussian() * 0.02).toFloat() }
+                val q = FloatArray(i.size) { (random.nextGaussian() * 0.02).toFloat() }
+                for (index in i.indices) {
+                    i[index] += (amplitude * cos(phase)).toFloat()
+                    q[index] += (amplitude * sin(phase)).toFloat()
+                    phase += 2 * PI * middle / rate
+                }
+                dsp.process(i, q, audio)
+                noise.threshold(rate, 2_048, mode.defaultWidth, false)?.let { if (dsp.levelDb >= it) opened++ }
+                fft.accumulate(i, q)
+                if (block % 4 == 3) noise.update(fft.average())
+            }
+            return opened
+        }
+        val falseOpen = open(0.0, 1_000)
+        // Portadora 15 dB acima do ruído do canal.
+        val signal = sqrt(2 * 0.02 * 0.02 * mode.defaultWidth / rate * 31.6)
+        val opened = open(signal, 200)
+        check(falseOpen <= 5) { "${mode.label} a $rate: abriu $falseOpen vezes com ruído" }
+        check(opened >= 195) { "${mode.label} a $rate: abriu só $opened de 200 blocos com sinal" }
+        results += "${mode.label} $falseOpen/1000"
+    }
+    return "fechado no ruído (${results.joinToString(", ")}) e aberto com sinal 15 dB acima"
+}
+
+private fun checkSidebandPlacement(): String {
+    val usb = Tuning(14_200_000, RadioMode.USB)
+    val voice = SignalHit(14_201_500, -30f, 14_200_300, 14_202_900)
+    check(abs(SpectrumScanner.place(voice, usb) - 14_200_000) <= 100)
+    val lower = SignalHit(7_098_500, -30f, 7_097_100, 7_099_700)
+    check(abs(SpectrumScanner.place(lower, Tuning(7_100_000, RadioMode.LSB)) - 7_100_000) <= 100)
+    return "portadora ao lado da voz em USB e LSB"
 }
 
 fun main(args: Array<String>) {
@@ -580,6 +763,12 @@ fun main(args: Array<String>) {
     case("Scanner no intervalo visível") { checkLiveSpectrumScanner() }
     case("Scanner sem sinal válido") { checkScannerSilence() }
     case("Seleção da auto sintonia") { checkAutoTune() }
+    case("Arraste além da captura") { checkFreePan() }
+    case("Waterfall") { checkWaterfall() }
+    case("Varredura da banda") { checkBandScan() }
+    case("Parada e retomada do scanner") { checkScanResume() }
+    case("Squelch automático") { checkAutoSquelch() }
+    case("Sintonia de voz em SSB") { checkSidebandPlacement() }
     if ("--extended" in args) {
         for (rate in listOf(240_000, 960_000)) {
             for (direction in listOf(-1, 1)) {

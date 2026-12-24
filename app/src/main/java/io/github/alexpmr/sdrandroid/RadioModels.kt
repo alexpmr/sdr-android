@@ -39,7 +39,9 @@ internal data class Tuning(
     val mode: RadioMode = RadioMode.NFM,
     val volume: Float = 0.55f,
     val squelch: Float? = null,
-    val width: Int = mode.defaultWidth
+    val width: Int = mode.defaultWidth,
+    /** Squelch pouco acima do ruído medido no espectro. Tem precedência sobre [squelch]. */
+    val autoSquelch: Boolean = false
 ) {
     val passband get() = mode.passband(width)
 }
@@ -62,18 +64,15 @@ internal data class RadioFrame(
     val spectrum: FloatArray,
     val levelDb: Float,
     val squelchOpen: Boolean,
-    val scale: SpectrumScale = SpectrumScale.RF
+    val scale: SpectrumScale = SpectrumScale.RF,
+    /** Falso quando o VFO ficou fora do IQ recebido, ao arrastar o gráfico para longe dele. */
+    val tuned: Boolean = true
 )
 
-/** Unidade, limites e contraste do gráfico: rádio em MHz ou áudio em Hz. */
-internal enum class SpectrumScale(
-    val unit: String,
-    val range: LongRange,
-    val floorDb: Float,
-    val spanDb: Float
-) {
-    RF("MHz", MIN_FREQUENCY..MAX_FREQUENCY, -92f, 83f),
-    AUDIO("Hz", 0L..AUDIO_RATE / 2L, -112f, 100f);
+/** Unidade e limites do gráfico: rádio em MHz ou áudio em Hz. */
+internal enum class SpectrumScale(val unit: String, val range: LongRange) {
+    RF("MHz", MIN_FREQUENCY..MAX_FREQUENCY),
+    AUDIO("Hz", 0L..AUDIO_RATE / 2L);
 
     fun number(frequency: Long, places: Int): String =
         if (this == RF) mhz(frequency, places) else String.format(Locale.forLanguageTag("pt-BR"), "%,d", frequency)
