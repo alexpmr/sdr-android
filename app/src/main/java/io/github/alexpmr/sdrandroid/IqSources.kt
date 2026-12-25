@@ -21,6 +21,8 @@ internal interface IqSource : Closeable {
     val audioBufferMs: Int get() = 84
     /** Centro de uma gravação, que não pode ser ressintonizada. */
     val fixedCenter: Long? get() = null
+    /** Verdadeiro uma vez depois de cada salto numa gravação: o sinal deixou de ser contínuo. */
+    fun takeJump() = false
     fun open(center: Long)
     fun tune(center: Long)
     fun read(i: FloatArray, q: FloatArray)

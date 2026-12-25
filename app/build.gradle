@@ -15,8 +15,8 @@ android {
         applicationId 'com.pt2vhf.sdr'
         minSdk 28
         targetSdk 36
-        versionCode 15
-        versionName '0.11.0-alpha'
+        versionCode 16
+        versionName '0.12.0-alpha'
         // Dia em que a versão foi gerada, mostrado ao lado do número.
         resValue 'string', 'version_date', new Date().format('dd/MM/yyyy', TimeZone.getTimeZone('America/Sao_Paulo'))
         testInstrumentationRunner 'io.github.alexpmr.sdrandroid.ReceiverGestureVerification'

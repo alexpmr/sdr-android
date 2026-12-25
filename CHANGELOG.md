@@ -1,5 +1,13 @@
 # Histórico do PT2VHF SDR Tool
 
+## 0.12.0-alpha (25/12/2026)
+
+- **Replay completo**: a gravação IQ reabre como se fosse ao vivo, agora com linha do tempo, horário original, pausa, salto para qualquer ponto e repetição opcional.
+- A gravação IQ continua quando a faixa recebida muda, e a reprodução segue a frequência central de cada trecho.
+- Gravações IQ sem o limite de 4 GB, em 8 bits (metade do tamanho) ou 16, com a estimativa de quanto cabe no aparelho.
+- Uma falha curta do armazenamento não encerra mais a gravação IQ, e o que já foi gravado se aproveita mesmo se o app for encerrado no meio.
+- O formato é o mesmo do app para PC a partir da 1.0.20: grave em um e abra no outro.
+
 ## 0.11.0-alpha (25/12/2026)
 
 - Modo **AUTO**: a cada nova sintonia, analisa o sinal por 2,5 s, reconhece NFM, WFM, AM, USB, LSB ou CW e ajusta o modo, o filtro e, se preciso, a sintonia. Sem um sinal que dê certeza, o modo atual continua e a análise se repete.

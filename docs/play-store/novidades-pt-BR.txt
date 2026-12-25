@@ -1,3 +1,4 @@
-• Modo AUTO: detecta se o sinal é NFM, WFM, AM, USB, LSB ou CW e ajusta o modo, o filtro e a sintonia.
-• O AUTO espera o sinal aparecer e repete a análise a cada nova sintonia. Escolher um modo o desliga.
-• Para refazer a análise, toque em AUTO de novo.
+• Replay completo: grave toda a faixa recebida e reabra como se fosse ao vivo, com waterfall, zoom, frequência e modo livres.
+• Linha do tempo com o horário original, pausa e salto para qualquer ponto.
+• Gravações longas, sem o limite de 4 GB, que continuam quando a faixa muda. Opção de 8 bits, com metade do tamanho.
+• As gravações abrem também no PT2VHF SDR Tool para PC, e vice-versa.

@@ -291,6 +291,22 @@ class ReceiverGestureVerification : Instrumentation() {
         awaitNode { it.text.endsWith("sinais nesta janela") }
         screenshot("arquivo-iq")
         tap(awaitText("Parar scanner"))
+        val clock = Regex("""\d\d/\d\d/\d{4} \d\d:\d\d:\d\d  ·  0:00:0\d / 0:00:0\d""")
+        awaitNode { clock.matches(it.text) }
+        press("Pausar")
+        awaitText("▶ Continuar")
+        SystemClock.sleep(400)
+        val held = awaitNode { clock.matches(it.text) }.text
+        SystemClock.sleep(1_300)
+        check(awaitNode { clock.matches(it.text) }.text == held) { "A reprodução não parou" }
+        press("−10 s")
+        awaitNode { clock.matches(it.text) && "·  0:00:00 /" in it.text }
+        screenshot("linha-do-tempo")
+        press("▶ Continuar")
+        awaitText("Pausar")
+        awaitNode { clock.matches(it.text) && "·  0:00:01 /" in it.text }
+        awaitLevel { it > -30 }
+        notes.add("OK | linha do tempo | horário original, pausa, salto e continuação da gravação IQ")
         tap(awaitText("Desligar"))
         notes.add("OK | gravação de IQ | ${iq.second} reaberta no próprio app, com o sinal, o centro e a lista de sinais")
 
@@ -384,7 +400,7 @@ class ReceiverGestureVerification : Instrumentation() {
                 i[index] = (0.3 * cos(phase)).toFloat()
                 q[index] = (0.3 * sin(phase)).toFloat()
             }
-            recorder.write(i, q, i.size)
+            recorder.write(i, q, i.size, 145_555_000)
             SystemClock.sleep(3)
         }
         recorder.close()

@@ -360,6 +360,115 @@ private fun checkIqFiles(): String {
     return "9 taxas de 48 kS/s a 2,4 MS/s, 8 e 16 bits e float, recomeço, e arquivos inválidos recusados"
 }
 
+/** Frequência medida, em relação ao centro, nos próximos blocos da fonte. */
+private fun offset(source: WavIqSource, blocks: Int = 4): Double {
+    val i = FloatArray(source.rate / 50)
+    val q = FloatArray(source.rate / 50)
+    var angle = 0.0
+    var count = 0
+    repeat(blocks) {
+        source.read(i, q)
+        for (index in 1 until i.size) if (abs(i[index]) + abs(q[index]) > 0.1 && abs(i[index - 1]) + abs(q[index - 1]) > 0.1) {
+            angle += kotlin.math.atan2(
+                (q[index] * i[index - 1] - i[index] * q[index - 1]).toDouble(),
+                (i[index] * i[index - 1] + q[index] * q[index - 1]).toDouble()
+            )
+            count++
+        }
+    }
+    return angle / count * source.rate / 2 / PI
+}
+
+private fun checkSession(): String {
+    val file = File.createTempFile("pt2vhf", ".wav")
+    try {
+        for (bits in listOf(8, 16)) {
+            val rate = 960_000
+            val count = rate / 50
+            fun tone(hz: Double) = FloatArray(count) { (0.5 * cos(2 * PI * hz * it / rate)).toFloat() } to
+                FloatArray(count) { (0.5 * sin(2 * PI * hz * it / rate)).toFloat() }
+            file.delete()
+            var problem: String? = "não terminou"
+            val recorder = WavRecorder(RandomAccessFile(file, "rw").channel, rate, 2, bits = bits) { problem = it }
+            // Um segundo em cada centro, com um minuto de intervalo no relógio.
+            for ((part, center) in listOf(145_000_000L, 433_000_000L).withIndex()) {
+                val (i, q) = tone(if (part == 0) 20_000.0 else -50_000.0)
+                repeat(50) { recorder.write(i, q, count, center, 1_790_000_000_000L + part * 60_000 + it * 20); Thread.sleep(1) }
+            }
+            recorder.close()
+            recorder.join(10_000)
+            check(problem == null && file.length() == IqSessionFormat.DATA + rate * 2L * bits / 4) { "$problem, ${file.length()}" }
+
+            fun open(loop: Boolean) = WavIqSource(1_000_000, pace = false, loop = loop) { file.inputStream() }
+            open(false).use { source ->
+                source.open(source.fixedCenter)
+                check(source.total == rate * 2L && source.fixedCenter == 145_000_000L)
+                check(source.timeAt(rate / 2L) == 1_790_000_000_500L && source.timeAt(rate + 9_600L) == 1_790_000_060_010L)
+                check(abs(offset(source) - 20_000) < 5 && !source.takeJump())
+                source.seek(rate * 3L / 2)
+                check(abs(offset(source) + 50_000) < 5 && source.fixedCenter == 433_000_000L)
+                check(source.takeJump() && !source.takeJump())
+                source.seek(0)
+                check(abs(offset(source) - 20_000) < 5 && source.fixedCenter == 145_000_000L)
+                // No fim, sem repetir, espera em vez de encerrar a recepção.
+                source.seek(rate * 2L - 100)
+                source.read(FloatArray(count), FloatArray(count))
+                val waiting = Thread { runCatching { source.read(FloatArray(count), FloatArray(count)) } }.apply { start() }
+                waiting.join(300)
+                check(waiting.isAlive && source.paused) { "não pausou no fim" }
+                source.pause(false)
+                waiting.join(2_000)
+                check(!waiting.isAlive && source.position in 1..200_000) { "não recomeçou: ${source.position}" }
+            }
+            // Um arquivo que só chega em sequência, como de um serviço de nuvem, também salta.
+            WavIqSource(1_000_000, pace = false) { java.io.SequenceInputStream(file.inputStream(), ByteArrayInputStream(ByteArray(0))) }.use {
+                it.seek(rate * 3L / 2)
+                check(abs(offset(it) + 50_000) < 5 && it.fixedCenter == 433_000_000L)
+            }
+            open(true).use { source ->
+                source.seek(rate * 2L - 100)
+                check(source.run { read(FloatArray(count), FloatArray(count)); read(FloatArray(count), FloatArray(count)); fixedCenter } == 145_000_000L)
+            }
+        }
+        // Acima de 4 GB o cabeçalho vira RF64.
+        val frames = 1_200_000_000L
+        val segments = listOf(IqSegment(0, 0, 145_000_000), IqSegment(frames - 48_000, 900_000, 146_000_000))
+        val (header, tail) = IqSessionFormat.header(960_000, 16, frames, segments, "teste")
+        check(tail == null && String(header.array(), 0, 4) == "RF64")
+        file.delete()
+        RandomAccessFile(file, "rw").use {
+            it.channel.write(header)
+            it.setLength(IqSessionFormat.DATA + frames * 4)
+        }
+        WavIqSource(1_000_000, pace = false) { file.inputStream() }.use {
+            check(it.total == frames && it.timeAt(frames - 1) == 900_049L)
+            it.seek(frames - 30_000)
+            it.read(FloatArray(19_200), FloatArray(19_200))
+            check(it.fixedCenter == 146_000_000L)
+        }
+        // Varredura longa: a lista que não cabe no cabeçalho vai para o fim.
+        file.delete()
+        val many = WavRecorder(RandomAccessFile(file, "rw").channel, 240_000, 2, bits = 8) {}
+        for (index in 0 until 3_000) {
+            many.write(FloatArray(48), FloatArray(48), 48, 100_000_000L + index, index * 1_000L)
+            if (index % 50 == 0) Thread.sleep(5)
+        }
+        many.close()
+        many.join(10_000)
+        WavIqSource(1_000_000, pace = false) { file.inputStream() }.use {
+            check(it.total == 3_000 * 48L && it.timeAt(2_999 * 48L) == 2_999_000L) { "${it.total}, ${it.timeAt(2_999 * 48L)}" }
+        }
+        // Trechos como o PC escreve.
+        val pc = """{"format":"pt2vhf-iq-session","version":1,"app":"PC","segments":[[0,1790000000.25,145000000.0],[5000,1790000060.0,433000000.0]]}"""
+        check(IqSessionFormat.segments(pc.toByteArray()) == listOf(
+            IqSegment(0, 1_790_000_000_250, 145_000_000), IqSegment(5_000, 1_790_000_060_000, 433_000_000)
+        ))
+    } finally {
+        file.delete()
+    }
+    return "8 e 16 bits, dois centros, horário, salto, pausa, fim, repetição, RF64 e 3.000 trechos"
+}
+
 private fun checkNames(): String {
     check(centerFromName("PT2VHF-IQ_20261225-010203_145415000Hz.wav") == 145_415_000L)
     check(centerFromName("SDRSharp_20260101_120000Z_145415000Hz_IQ.wav") == 145_415_000L)
@@ -393,6 +502,7 @@ fun main() {
     case("CSV do CHIRP", ::checkCsv)
     case("Gravação de áudio", ::checkAudioRecording)
     case("WAV IQ", ::checkIqFiles)
+    case("Sessão IQ", ::checkSession)
     case("Centro pelo nome", ::checkNames)
     case("Custo", ::checkSpeed)
     println("PASSOU | $passed cenários")
