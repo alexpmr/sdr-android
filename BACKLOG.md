@@ -4,7 +4,17 @@ Os itens daqui só são implementados quando for pedida uma versão nova. Todo r
 
 ## Aberto
 
-Nenhum item no momento.
+### Gravar um período inteiro e reproduzir como se fosse ao vivo (pedido em 25/12/2026)
+
+> backlog versão pc, uma forma de se gravar um período para dar replay depois, mas não só o áudio, tudo e poder dar zoom, mudar frequencia, etc.. como se fosse ao vivo
+
+Pedido para o PC e registrado aqui pela regra de paridade. O app já grava o IQ da faixa recebida e reabre o WAV em repetição, com waterfall, zoom, frequência e modo livres dentro da faixa gravada. Falta:
+
+- [ ] Linha do tempo na reprodução, com horário original, pausa e salto para qualquer ponto.
+- [ ] Gravações longas: hoje o arquivo termina em 4,2 GB, cerca de 18 min a 960 kS/s. Dividir em partes reproduzidas como uma só e avaliar 8 bits por componente.
+- [ ] Continuar a gravação quando a faixa recebida muda, guardando cada mudança de centro. Hoje a gravação termina.
+- [ ] Estimativa de tamanho e de tempo restante no armazenamento do aparelho.
+- [ ] Mesmo formato de sessão do PC, para gravar em um app e abrir no outro.
 
 ## Resolvido
 
