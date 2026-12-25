@@ -4,6 +4,12 @@ Os itens daqui só são implementados quando for pedida uma versão nova. Todo r
 
 ## Aberto
 
+### Data da versão ao lado do número (pedido em 25/12/2026)
+
+> em todas as versões, adicione a data da versão entre parênteses, fonte menor, do dia em que foi gerada esta versão.
+
+- [ ] Mostrar a data em que a versão foi gerada, entre parênteses e em fonte menor, onde o app mostra a versão (hoje, a tela de abertura). No PC sai na 1.0.19.
+
 ### Mais recursos do app para PC (pedido em 22/12/2026)
 
 > mais features, seleção de banda, modo, frequência, mais próximo do app para pc
