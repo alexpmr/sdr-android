@@ -10,7 +10,9 @@ import android.graphics.drawable.RippleDrawable
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.net.Uri
 import android.os.SystemClock
+import android.provider.OpenableColumns
 import android.text.InputType
 import android.text.method.DigitsKeyListener
 import android.util.TypedValue
@@ -24,9 +26,12 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
+import android.widget.Toast
 import java.io.Closeable
+import java.io.IOException
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
@@ -58,6 +63,13 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
     private var engine: Closeable? = null
     internal var openAudioInput: () -> AudioInput = ::MicrophoneInput
     private var session = 0
+    private var iqFile: IqFile? = null
+    private var recording: Recording? = null
+    private var audioOptions = AudioOptions(
+        noise = NoiseReduction.entries.firstOrNull { it.name == prefs.getString("audio.noise", null) } ?: NoiseReduction.OFF,
+        notch = prefs.getInt("audio.notch", 0).takeIf { it in NOTCH_RANGE },
+        equalizer = EqPreset.entries.firstOrNull { it.name == prefs.getString("audio.eq", null) } ?: EqPreset.FLAT
+    )
     private var scanning = false
     private var bandScan: BandScan? = null
     private var stopOnSignal = prefs.getBoolean("scan.stop", true)
@@ -178,7 +190,20 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         addView(widthButton, LinearLayout.LayoutParams(0, dp(41), 1.2f).apply { marginStart = dp(5) })
         addView(stepButton, LinearLayout.LayoutParams(0, dp(41), 1.2f).apply { marginStart = dp(5) })
     }
-    private val memoryButton = control("Memórias") { showMemories() }
+    private val memoryButton = compact { showMemories() }.apply { text = "Memórias" }
+    private val recordButton = compact { toggleRecording() }.apply { text = "Gravar" }
+    private val decoderButton = compact { toggleDecoders() }.apply { text = "Decodificar" }
+    private val decoders = DecoderPanel(activity, { text, action -> control(text, action = action) }) {
+        recall(145_570_000, RadioMode.NFM)
+    }
+    private val noiseButton = compact { showNoisePicker() }
+    private val notchButton = compact { showNotchInput() }
+    private val equalizerButton = compact { showEqualizerPicker() }
+    private val audioTools = row {
+        addView(noiseButton, LinearLayout.LayoutParams(0, dp(41), 1f))
+        addView(notchButton, LinearLayout.LayoutParams(0, dp(41), 1f).apply { marginStart = dp(5) })
+        addView(equalizerButton, LinearLayout.LayoutParams(0, dp(41), 1f).apply { marginStart = dp(5) })
+    }
     private val volume = row {
         addView(label("Volume", 13f, SPLASH_MUTED))
         addView(
@@ -252,17 +277,21 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
             addView(volume, LinearLayout.LayoutParams(0, -2, 1f))
             addView(squelch, LinearLayout.LayoutParams(-2, dp(42)).apply { marginStart = dp(8) })
         }, spaced(8))
+        content.addView(audioTools, spaced(8))
         content.addView(row {
-            addView(control("SSTV RX") {
+            addView(compact {
                 if (sstv.visibility == VISIBLE) {
                     sstv.stop()
                     sstv.visibility = GONE
                 } else {
                     sstv.visibility = VISIBLE
                 }
-            }, LinearLayout.LayoutParams(0, dp(42), 1f))
-            addView(memoryButton, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginStart = dp(8) })
+            }.apply { text = "SSTV RX" }, LinearLayout.LayoutParams(0, dp(42), 1f))
+            for (button in listOf(decoderButton, memoryButton, recordButton)) {
+                addView(button, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginStart = dp(5) })
+            }
         }, spaced(8))
+        content.addView(decoders, spaced(7))
         content.addView(sstv, spaced(7))
         content.addView(presetsTitle, spaced(11))
         content.addView(presets, spaced(5))
@@ -271,6 +300,7 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         }, spaced(18))
         updateSource()
         updateTuner()
+        updateAudioTools()
         // Só depois de medidas as bandas têm posição para rolar até a atual.
         bands.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
             if (right - left != oldRight - oldLeft) showBand()
@@ -280,8 +310,9 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
     fun isBusy() = engine != null || sstv.isRunning()
 
     fun stop(reason: String? = null) {
+        session++ // Descarta também um arquivo que ainda esteja abrindo.
         val running = engine ?: return
-        session++
+        recording?.wav?.close()
         engine = null
         running.close()
         sstv.radioStopped()
@@ -302,6 +333,7 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
             SourceKind.MICROPHONE -> activity.requestSourceMicrophone()
             SourceKind.SIMULATOR -> receive(SimulatorSource())
             SourceKind.RTL_TCP -> endpoint?.let { receive(RtlTcpSource(it)) }
+            SourceKind.FILE -> iqFile?.let(::playFile)
             SourceKind.USB -> {
                 status.text = "ABRINDO USB"
                 status.setTextColor(ACCENT)
@@ -336,7 +368,10 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
                 show(frame)
             },
             onError = { error -> activity.runOnUiThread { if (session == token) stop(error) } },
-            onAudio = { samples, count, rate -> sstv.acceptRadio(samples, count, 0, RadioMode.NFM, rate) }
+            onAudio = { samples, count, rate ->
+                sstv.acceptRadio(samples, count, 0, RadioMode.NFM, rate)
+                decoders.accept(samples, count, 0, rate)
+            }
         )
         opened(analyzer)
         analyzer.start()
@@ -367,8 +402,12 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
             onConnected = { connected(token, "RECEBENDO") },
             onFrame = frameSink(token),
             onError = { error -> activity.runOnUiThread { if (session == token) stop(error) } },
-            onAudio = sstv::acceptRadio
+            onAudio = { samples, count, frequency, mode ->
+                sstv.acceptRadio(samples, count, frequency, mode)
+                decoders.accept(samples, count, frequency, AUDIO_RATE)
+            }
         )
+        receiver.audioOptions = audioOptions
         opened(receiver)
         receiver.start()
         return true
@@ -403,6 +442,7 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
                         refreshScanner()
                         val level = levelText(latest)
                         if (signal.text.toString() != level) signal.text = level
+                        updateRecording()
                     }
                 }
             }
@@ -413,6 +453,7 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         val level = "${frame?.levelDb?.roundToInt() ?: "—"} dBFS"
         if (scale == SpectrumScale.RF) {
             if (bandScan?.let { it.listening == null } == true) return "Nível RF  ·  procurando sinais"
+            if (frame?.tuned == false && source == SourceKind.FILE) return "VFO fora da gravação. Toque em Zoom para voltar a ela"
             if (frame?.tuned == false) return "VFO fora da faixa recebida. Toque em Zoom para voltar a ele"
             return "Nível RF  ·  $level" + if (frame?.squelchOpen == false) "  ·  silenciado" else ""
         }
@@ -422,11 +463,12 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
 
     private fun showSourcePicker() {
         AlertDialog.Builder(activity).setTitle("Fonte de sinal")
-            .setItems(arrayOf("Microfone (áudio)", "RTL-SDR por USB (OTG)", "Servidor rtl_tcp", "Simulador")) { _, selected ->
+            .setItems(arrayOf("Microfone (áudio)", "RTL-SDR por USB (OTG)", "Servidor rtl_tcp", "Arquivo WAV IQ", "Simulador")) { _, selected ->
                 when (selected) {
                     0 -> selectSource(SourceKind.MICROPHONE)
                     1 -> selectSource(SourceKind.USB)
                     2 -> showEndpointInput()
+                    3 -> activity.selectIqWav()
                     else -> selectSource(SourceKind.SIMULATOR)
                 }
             }.show()
@@ -451,15 +493,246 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         stop()
         picked = true
         source = value
-        prefs.edit().putString("source", value.name).apply()
+        // O acesso ao arquivo termina com o app, por isso ele não é a fonte da próxima abertura.
+        if (value != SourceKind.FILE) prefs.edit().putString("source", value.name).apply()
         updateSource()
         updateTuner()
         showMessage(when (value) {
             SourceKind.MICROPHONE -> "Toque em Ligar para ver o espectro do som captado. O áudio não é gravado nem reproduzido."
             SourceKind.USB -> "Conecte o dongle com um cabo OTG e toque em Ligar."
             SourceKind.RTL_TCP -> endpoint?.let { "${it.host}  ·  porta ${it.port}" }
+            SourceKind.FILE -> iqFile?.let { "${it.name}\nCentro em ${mhz(it.center, 4)} MHz. Toque em Ligar para reproduzir." }
             SourceKind.SIMULATOR -> null
         })
+    }
+
+    fun openIq(uri: Uri, name: String = displayName(uri)) {
+        val center = centerFromName(name)
+        if (center != null) selectFile(IqFile(uri, name, center))
+        else askFrequency("Frequência central em MHz", "Abrir", tuning.frequency) { selectFile(IqFile(uri, name, it)) }
+    }
+
+    private fun displayName(uri: Uri): String = runCatching {
+        activity.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+            if (it.moveToFirst()) it.getString(0) else null
+        }
+    }.getOrNull() ?: uri.lastPathSegment ?: "Arquivo IQ"
+
+    private fun selectFile(file: IqFile) {
+        iqFile = file
+        selectSource(SourceKind.FILE)
+    }
+
+    private fun playFile(file: IqFile) {
+        val token = ++session
+        status.text = "ABRINDO"
+        status.setTextColor(ACCENT)
+        showMessage(null)
+        Thread({
+            val opened = runCatching {
+                WavIqSource(file.center) {
+                    activity.contentResolver.openInputStream(file.uri) ?: throw IOException("arquivo indisponível.")
+                }
+            }
+            activity.runOnUiThread {
+                val wav = opened.getOrNull()
+                if (session != token || wav == null) {
+                    wav?.close()
+                    if (engine == null) {
+                        status.text = "DESLIGADO"
+                        status.setTextColor(SPLASH_MUTED)
+                    }
+                    if (session == token) showMessage(
+                        "Não foi possível abrir o arquivo IQ: ${opened.exceptionOrNull()?.localizedMessage ?: "formato inválido"}"
+                    )
+                } else {
+                    if (abs(tuning.frequency - file.center) > wav.fileRate * 0.46) recall(file.start, tuning.mode)
+                    receive(wav)
+                }
+            }
+        }, "PT2VHF-IQ-WAV").start()
+    }
+
+    private fun toggleRecording() {
+        val current = recording
+        if (current != null) {
+            current.wav.close()
+            return
+        }
+        val receiver = engine as? ReceiverEngine
+        if (receiver == null) {
+            showMessage("Ligue a recepção para gravar.")
+            return
+        }
+        if (source == SourceKind.FILE) {
+            record(iq = false)
+            return
+        }
+        fun size(bytesPerSecond: Int) = "cerca de ${(bytesPerSecond * 60 / 1e6).roundToInt()} MB por minuto"
+        AlertDialog.Builder(activity).setTitle("O que gravar?")
+            .setItems(arrayOf(
+                "Áudio\nWAV, ${size(AUDIO_RATE * 2)}",
+                "IQ, toda a faixa recebida\nWAV, ${size(receiver.rate * 4)}"
+            )) { _, which -> record(iq = which == 1) }
+            .setNegativeButton("Cancelar", null).show()
+    }
+
+    private fun record(iq: Boolean) {
+        val receiver = engine as? ReceiverEngine ?: return
+        val center = if (iq) lastFrame?.center ?: return else null
+        val context = activity.applicationContext
+        val room = RecordingFile.room(context)
+        if (room <= 0) {
+            showMessage("Não há espaço livre para gravar.")
+            return
+        }
+        val file = runCatching {
+            RecordingFile.create(context, RecordingFile.name(if (iq) "IQ" else "Audio", center ?: tuning.frequency))
+        }.getOrElse {
+            showMessage("A gravação não começou: ${it.localizedMessage ?: "armazenamento indisponível"}")
+            return
+        }
+        val wav = WavRecorder(
+            file.channel, if (iq) receiver.rate else AUDIO_RATE, if (iq) 2 else 1, minOf(room, WavRecorder.MAX_BYTES)
+        ) { problem ->
+            file.finish()
+            activity.runOnUiThread { recorded("${problem?.let { "$it " }.orEmpty()}Gravação salva em ${file.location}") }
+        }
+        val started = Recording(wav, center)
+        recording = started
+        receiver.recording = started
+        // Com a tela apagada, o Android para a recepção.
+        keepScreenOn = true
+        highlight(recordButton, true)
+        showMessage(null)
+        updateRecording()
+    }
+
+    private fun recorded(text: String) {
+        recording = null
+        (engine as? ReceiverEngine)?.recording = null
+        keepScreenOn = false
+        highlight(recordButton, false)
+        recordButton.text = "Gravar"
+        recordButton.contentDescription = "Gravar"
+        if (activity.hasWindowFocus()) showMessage(text)
+        else Toast.makeText(activity.applicationContext, text, Toast.LENGTH_LONG).show()
+    }
+
+    private fun updateRecording() {
+        val seconds = recording?.wav?.seconds ?: return
+        val text = String.format(Locale.ROOT, "■ %d:%02d", seconds / 60, seconds % 60)
+        if (recordButton.text.toString() == text) return
+        recordButton.text = text
+        recordButton.contentDescription = "Parar a gravação"
+    }
+
+    private fun toggleDecoders() {
+        val open = decoders.toggle()
+        highlight(decoderButton, open)
+        updateDecoders()
+        if (open) decoders.post {
+            decoders.requestRectangleOnScreen(Rect(0, 0, decoders.width, decoders.height))
+        }
+    }
+
+    private fun updateDecoders() {
+        decoders.tuneButton.visibility = if (scale == SpectrumScale.RF) VISIBLE else GONE
+        decoders.setHint(when {
+            scale == SpectrumScale.AUDIO -> "Aproxime o microfone do alto-falante do rádio."
+            tuning.mode == RadioMode.NFM -> "Procurando em ${mhz(tuning.frequency, 4)} MHz, mesmo com o squelch fechado."
+            else -> "Use o modo NFM para APRS, DTMF e CTCSS."
+        })
+    }
+
+    private fun setAudioOptions(value: AudioOptions) {
+        audioOptions = value
+        (engine as? ReceiverEngine)?.audioOptions = value
+        prefs.edit().putString("audio.noise", value.noise.name).putInt("audio.notch", value.notch ?: 0)
+            .putString("audio.eq", value.equalizer.name).apply()
+        updateAudioTools()
+    }
+
+    private fun updateAudioTools() {
+        noiseButton.text = if (audioOptions.noise == NoiseReduction.OFF) "Ruído" else "Ruído ${audioOptions.noise.label.lowercase()}"
+        noiseButton.contentDescription = "Redução de ruído ${audioOptions.noise.label.lowercase()}"
+        notchButton.text = audioOptions.notch?.let { "Notch $it Hz" } ?: "Notch"
+        notchButton.contentDescription = audioOptions.notch?.let { "Notch em $it Hz" } ?: "Notch desligado"
+        val flat = audioOptions.equalizer == EqPreset.FLAT
+        equalizerButton.text = if (flat) "Equalizador" else audioOptions.equalizer.label
+        equalizerButton.contentDescription = "Equalizador ${audioOptions.equalizer.label}"
+        highlight(noiseButton, audioOptions.noise != NoiseReduction.OFF)
+        highlight(notchButton, audioOptions.notch != null)
+        highlight(equalizerButton, !flat)
+    }
+
+    private fun showNoisePicker() {
+        AlertDialog.Builder(activity).setTitle("Redução de ruído")
+            .setSingleChoiceItems(NoiseReduction.entries.map { it.label }.toTypedArray(), audioOptions.noise.ordinal) { dialog, which ->
+                setAudioOptions(audioOptions.copy(noise = NoiseReduction.entries[which]))
+                dialog.dismiss()
+            }.setNegativeButton("Cancelar", null).show()
+    }
+
+    private fun showEqualizerPicker() {
+        AlertDialog.Builder(activity).setTitle("Equalizador")
+            .setSingleChoiceItems(EqPreset.entries.map { it.label }.toTypedArray(), audioOptions.equalizer.ordinal) { dialog, which ->
+                setAudioOptions(audioOptions.copy(equalizer = EqPreset.entries[which]))
+                dialog.dismiss()
+            }.setNegativeButton("Cancelar", null).show()
+    }
+
+    private fun showNotchInput() {
+        val input = EditText(activity).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setText((audioOptions.notch ?: 1_000).toString())
+            setSelectAllOnFocus(true)
+            isSingleLine = true
+            hint = "Ex. 1000"
+        }
+        val dialog = AlertDialog.Builder(activity).setTitle("Tom a remover, em Hz").setView(padded(input))
+            .setNegativeButton("Cancelar", null)
+            .setNeutralButton("Desligar") { _, _ -> setAudioOptions(audioOptions.copy(notch = null)) }
+            .setPositiveButton("Aplicar", null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val tone = input.text.toString().toIntOrNull()?.takeIf { it in NOTCH_RANGE }
+                if (tone == null) input.error = "Informe um tom entre ${NOTCH_RANGE.first} e ${NOTCH_RANGE.last} Hz."
+                else {
+                    setAudioOptions(audioOptions.copy(notch = tone))
+                    dialog.dismiss()
+                }
+            }
+        }
+        dialog.show()
+    }
+
+    private fun padded(view: View) = FrameLayout(activity).apply {
+        setPadding(dp(24), 0, dp(24), 0)
+        addView(view, LayoutParams(-1, -2))
+    }
+
+    private fun askFrequency(title: String, action: String, initial: Long, onChosen: (Long) -> Unit) {
+        val input = EditText(activity).apply {
+            keyListener = DigitsKeyListener.getInstance("0123456789.,")
+            setRawInputType(InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL)
+            setText(mhz(initial))
+            setSelectAllOnFocus(true)
+            isSingleLine = true
+        }
+        val dialog = AlertDialog.Builder(activity).setTitle(title).setView(padded(input))
+            .setNegativeButton("Cancelar", null).setPositiveButton(action, null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val value = parseFrequencyMhz(input.text.toString())
+                if (value == null) input.error = "Informe uma frequência entre 0,1 e 2.000 MHz."
+                else {
+                    dialog.dismiss()
+                    onChosen(value)
+                }
+            }
+        }
+        dialog.show()
     }
 
     private fun updateSource() {
@@ -468,11 +741,13 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
             SourceKind.SIMULATOR -> "Simulador  ▾"
             SourceKind.USB -> "RTL-SDR USB  ▾"
             SourceKind.RTL_TCP -> "rtl_tcp  ▾"
+            SourceKind.FILE -> "Arquivo IQ  ▾"
         }
         presetsTitle.visibility = if (source == SourceKind.SIMULATOR) VISIBLE else GONE
         presets.visibility = presetsTitle.visibility
         val radio = if (scale == SpectrumScale.RF) VISIBLE else GONE
-        for (view in listOf(bands, modes, tunerOptions, memoryButton, squelch, volume)) view.visibility = radio
+        for (view in listOf(bands, modes, tunerOptions, audioTools, memoryButton, recordButton, squelch, volume)) view.visibility = radio
+        updateDecoders()
         autoButton.text = if (scale == SpectrumScale.RF) "Auto sintonia" else "Ir ao pico"
         loadColors()
         signal.text = levelText(null)
@@ -636,12 +911,69 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
     private fun showMemories() {
         val sorted = memories.sortedBy { it.frequency }
         AlertDialog.Builder(activity).setTitle(if (sorted.isEmpty()) "Nenhuma memória salva" else "Memórias")
-            .setItems((listOf("FRS  ›\n${FRS_CHANNELS.size} canais prontos") + sorted.map(::describe)).toTypedArray()) { _, which ->
-                if (which == 0) showFrsChannels() else recall(sorted[which - 1])
+            .setItems((listOf("FRS  ›\n${FRS_CHANNELS.size} canais prontos", "CSV do CHIRP  ›\nImportar ou exportar") + sorted.map(::describe)).toTypedArray()) { _, which ->
+                when (which) {
+                    0 -> showFrsChannels()
+                    1 -> showCsvOptions()
+                    else -> recall(sorted[which - 2])
+                }
             }
             .setPositiveButton("Salvar atual") { _, _ -> showMemoryInput() }
             .setNeutralButton("Excluir") { _, _ -> showMemoryRemoval(sorted) }
             .setNegativeButton("Fechar", null).show()
+    }
+
+    private fun showCsvOptions() {
+        AlertDialog.Builder(activity).setTitle("CSV do CHIRP")
+            .setItems(arrayOf("Importar\nJunta os canais às suas memórias", "Exportar\n${memories.size} memórias")) { _, which ->
+                if (which == 0) activity.selectMemoriesCsv() else activity.saveMemoriesCsv()
+            }
+            .setNegativeButton("Cancelar", null).show()
+    }
+
+    fun importMemories(uri: Uri) = inBackground({
+        val input = activity.contentResolver.openInputStream(uri) ?: throw IOException("Arquivo indisponível.")
+        val bytes = input.use {
+            val data = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(16_384)
+            while (true) {
+                val count = it.read(buffer)
+                if (count < 0) break
+                data.write(buffer, 0, count)
+                if (data.size() > MAX_CSV) throw IOException("O arquivo é grande demais para uma lista de canais.")
+            }
+            data.toByteArray()
+        }
+        MemoryCsv.read(String(bytes, Charsets.UTF_8))
+    }) { imported ->
+        fun key(memory: Memory) = Triple(memory.name, memory.frequency, memory.mode)
+        val known = memories.map(::key).toSet()
+        val added = imported.distinctBy(::key).filter { key(it) !in known }
+        saveMemories(memories + added)
+        when {
+            imported.isEmpty() -> "O arquivo não tem canais que o app possa sintonizar."
+            added.isEmpty() -> "Todos os canais do arquivo já estavam nas memórias."
+            added.size == 1 -> "1 memória importada."
+            else -> "${added.size} memórias importadas."
+        }
+    }
+
+    fun exportMemories(uri: Uri) {
+        val text = MemoryCsv.write(memories.sortedBy { it.frequency })
+        inBackground({
+            val output = activity.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("Arquivo indisponível.")
+            output.use { it.write(text.toByteArray()) }
+        }) { "Memórias exportadas." }
+    }
+
+    /** Lê ou grava fora da tela e mostra o resultado, ou o motivo da falha. */
+    private fun <T> inBackground(work: () -> T, done: (T) -> String) {
+        Thread({
+            val result = runCatching(work)
+            activity.runOnUiThread {
+                showMessage(result.fold(done) { it.localizedMessage ?: "O arquivo não pôde ser usado." })
+            }
+        }, "PT2VHF-arquivo").start()
     }
 
     private fun describe(memory: Memory) =
@@ -733,6 +1065,7 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
             val mode = tuning.mode
             plot.setMarker(tuning.frequency, tuning.passband) { snapFrequency(it, step, mode) }
         }
+        updateDecoders()
         refreshScanner(force = true)
     }
 
@@ -751,7 +1084,8 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
     private fun resetZoom() {
         plot.resetZoom()
         if (lastFrame?.tuned == false) {
-            (engine as? ReceiverEngine)?.moveCenter(captureCenter(tuning.frequency))
+            if (source == SourceKind.FILE) iqFile?.let { recall(it.start, tuning.mode) }
+            else (engine as? ReceiverEngine)?.moveCenter(captureCenter(tuning.frequency))
         }
     }
 
@@ -807,7 +1141,7 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         when {
             scanning -> setScanner(false)
             engine == null -> showMessage("Ligue a recepção para usar o scanner.")
-            engine is ReceiverEngine -> showScanTargets()
+            engine is ReceiverEngine && source != SourceKind.FILE -> showScanTargets()
             else -> setScanner(true)
         }
     }
@@ -903,6 +1237,10 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
             showMessage("Ligue a recepção para usar o scanner.")
             return
         }
+        if (source == SourceKind.FILE) {
+            showMessage("Um arquivo IQ só tem a faixa que foi gravada. Use o Scanner para listar os sinais dela.")
+            return
+        }
         val list = channels.map {
             val width = it.width ?: savedWidth(it.mode)
             ScanHit(tuning.copy(frequency = it.frequency, mode = it.mode, width = width), -120f, it.name)
@@ -925,7 +1263,7 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
             bandScan = create(receiver.rate, lastFrame?.center ?: captureCenter(tuning.frequency))
                 .also { follow(it.begin(SystemClock.uptimeMillis())) }
         }
-        scanOptions.visibility = if (receiver == null) GONE else VISIBLE
+        scanOptions.visibility = if (receiver == null || source == SourceKind.FILE) GONE else VISIBLE
         scanPanel.visibility = if (enabled || interrupted != null && displayedHits.isNotEmpty()) VISIBLE else GONE
         updateScanOptions()
         if (enabled) {
@@ -1144,6 +1482,13 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         const val CONTROL = 0xFF172E4B.toInt()
         const val RIPPLE = 0x4063DEEF
         const val AUDIO_STEP = 10L
+        const val MAX_CSV = 2_000_000
         const val AUDIO_TONE_WIDTH = 60
     }
+}
+
+/** Gravação IQ escolhida pelo usuário. */
+private data class IqFile(val uri: Uri, val name: String, val center: Long) {
+    /** As gravações do app deixam a estação ao lado do centro. */
+    val start get() = if (name.startsWith("PT2VHF-IQ")) center + 15_000 else center
 }

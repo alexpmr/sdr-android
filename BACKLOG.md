@@ -4,24 +4,22 @@ Os itens daqui só são implementados quando for pedida uma versão nova. Todo r
 
 ## Aberto
 
-### Data da versão ao lado do número (pedido em 25/12/2026)
+Nenhum item no momento.
+
+## Resolvido
+
+### 0.10.0-alpha (pedidos em 22 e 25/12/2026)
 
 > em todas as versões, adicione a data da versão entre parênteses, fonte menor, do dia em que foi gerada esta versão.
 
-- [ ] Mostrar a data em que a versão foi gerada, entre parênteses e em fonte menor, onde o app mostra a versão (hoje, a tela de abertura). No PC sai na 1.0.19.
-
-### Mais recursos do app para PC (pedido em 22/12/2026)
+- [x] Data em que a versão foi gerada, entre parênteses e em fonte menor, na tela de abertura. Vale para todas as próximas versões.
 
 > mais features, seleção de banda, modo, frequência, mais próximo do app para pc
 
-A seleção de banda, modo, filtro, passo, VFO e memórias saiu na 0.7.0-alpha. Ainda faltam, em relação ao [app para PC](https://github.com/alexpmr/PT2VHF-SDR-Tool):
-
-- [ ] Gravação de áudio e de IQ, e abertura de WAV IQ.
-- [ ] Importar e exportar memórias em CSV do CHIRP.
-- [ ] Redução de ruído, notch e equalizador.
-- [ ] Decodificadores de APRS, DTMF e CTCSS.
-
-## Resolvido
+- [x] Gravação de áudio e de IQ, e abertura de WAV IQ.
+- [x] Importar e exportar memórias em CSV do CHIRP.
+- [x] Redução de ruído, notch e equalizador.
+- [x] Decodificadores de APRS, DTMF e CTCSS.
 
 ### 0.9.0-alpha (pedido em 24/12/2026)
 

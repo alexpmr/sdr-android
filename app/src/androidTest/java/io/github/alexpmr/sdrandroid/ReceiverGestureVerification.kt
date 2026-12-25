@@ -9,8 +9,10 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.provider.MediaStore
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -20,8 +22,10 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.TextView
 import com.google.android.play.core.appupdate.testing.FakeAppUpdateManager
 import java.io.File
+import java.io.RandomAccessFile
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.sin
 
 class ReceiverGestureVerification : Instrumentation() {
@@ -51,6 +55,7 @@ class ReceiverGestureVerification : Instrumentation() {
             when (scenario) {
                 "mic" -> verifyMicrophone()
                 "tuner" -> verifyTuner()
+                "tools" -> verifyTools()
                 "sstv" -> verifySstv()
                 "usb" -> verifyUsb()
                 else -> verifyReceiver()
@@ -68,10 +73,12 @@ class ReceiverGestureVerification : Instrumentation() {
 
     private fun verifySplash() {
         val version = targetContext.packageManager.getPackageInfo(targetContext.packageName, 0).versionName
-        awaitNode { it.description == "PT2VHF SDR Tool v$version" }
+        val date = targetContext.getString(R.string.version_date)
+        check(Regex("\\d{2}/\\d{2}/20\\d{2}").matches(date)) { "Data da versão: $date" }
+        awaitNode { it.description == "PT2VHF SDR Tool v$version ($date)" }
         SystemClock.sleep(1_000)
         screenshot("splash")
-        notes.add("OK | splash | versão $version")
+        notes.add("OK | splash | versão $version ($date)")
     }
 
     private fun verifyLauncherName() {
@@ -206,6 +213,159 @@ class ReceiverGestureVerification : Instrumentation() {
         check(uiAutomation.rootInActiveWindow.findAccessibilityNodeInfosByText("Repetidora").isEmpty())
         clickDialog("Fechar")
         notes.add("OK | memórias | sintonizar, salvar, manter ao reabrir e excluir")
+    }
+
+    private fun verifyTools() {
+        chooseSource("Simulador")
+        tap(awaitText("Ligar"))
+        awaitText("RECEBENDO")
+
+        tap(awaitText("Ruído"))
+        clickDialog("Forte")
+        awaitText("Ruído forte")
+        tap(awaitText("Notch"))
+        setDialogField(0, "20")
+        pressDialog("Aplicar")
+        dialogNodes { it.text?.toString() == "Tom a remover, em Hz" }
+        setDialogField(0, "720")
+        clickDialog("Aplicar")
+        awaitText("Notch 720 Hz")
+        tap(awaitText("Equalizador"))
+        clickDialog("Voz clara")
+        awaitText("Voz clara")
+        awaitLevel { it > -30 }
+        SystemClock.sleep(700)
+        screenshot("audio")
+        notes.add("OK | áudio | ruído forte, notch em 720 Hz, tom inválido recusado e equalizador, com a recepção ativa")
+
+        val audio = record("Áudio") { it.startsWith("PT2VHF-Audio_") }
+        targetContext.contentResolver.openInputStream(audio.first)!!.use {
+            val wav = SstvWav(it)
+            val samples = FloatArray(AUDIO_RATE * 2)
+            check(wav.rate == AUDIO_RATE && wav.read(samples) == samples.size) { "Gravação de áudio curta" }
+            check(samples.any { value -> abs(value) > 0.01f }) { "Gravação de áudio muda" }
+        }
+        notes.add("OK | gravação de áudio | ${audio.second}, com som")
+        val iq = record("IQ") { it.startsWith("PT2VHF-IQ_") && it.endsWith("_145415000Hz.wav") }
+        tap(awaitText("Desligar"))
+        awaitText("DESLIGADO")
+
+        val screen = checkNotNull(find<ReceiverScreen>(activity.window.decorView))
+        selectFrequency("98,1")
+        runOnMainSync { screen.openIq(iq.first, iq.second) }
+        awaitText("Arquivo IQ  ▾")
+        tap(awaitText("Ligar"))
+        awaitText("RECEBENDO")
+        awaitFrequency { it == 145_430_000L }
+        press("NFM")
+        awaitLevel { it > -30 }
+        val range = awaitRange()
+        check(abs(range.center - 145_415_000) <= 1_000 && abs(range.width - 240_000) <= 2_000)
+        selectFrequency("146,97")
+        awaitNode { it.text.startsWith("VFO fora da gravação") }
+        tap(awaitNode { it.text.startsWith("Zoom ") })
+        awaitFrequency { it == 145_430_000L }
+        tap(awaitText("Scanner"))
+        awaitNode { it.text.endsWith("sinais nesta janela") }
+        screenshot("arquivo-iq")
+        tap(awaitText("Parar scanner"))
+        tap(awaitText("Desligar"))
+        notes.add("OK | gravação de IQ | ${iq.second} reaberta no próprio app, com o sinal, o centro e a lista de sinais")
+
+        val packets = File(targetContext.cacheDir, "aprs_145555000Hz.wav")
+        writePackets(packets)
+        runOnMainSync { screen.openIq(Uri.fromFile(packets), packets.name) }
+        awaitText("Arquivo IQ  ▾")
+        tap(awaitText("Decodificar"))
+        tap(awaitText("APRS 145,570"))
+        awaitFrequency { it == 145_570_000L }
+        tap(awaitText("Ligar"))
+        awaitNode { it.text == "CTCSS  ·  100,0 Hz" }
+        awaitNode { it.text.startsWith("DTMF  ·  ") && it.text.contains("159#") }
+        awaitNode { it.text.contains("PT2VHF-9") && it.text.contains("15,7917° S 47,8817° O") && it.text.contains("67 km/h, 88°") }
+        SystemClock.sleep(700)
+        screenshot("decodificadores")
+        tap(awaitText("Limpar"))
+        tap(awaitText("Desligar"))
+        tap(awaitText("Decodificar"))
+        SystemClock.sleep(1_000)
+        notes.add("OK | decodificadores | APRS com posição, DTMF e CTCSS de um arquivo IQ em NFM")
+
+        val csv = File(targetContext.cacheDir, "memorias.csv")
+        csv.writeText("Location,Name,Frequency,Mode\n0,Repetidora CHIRP,146.970000,FM\n1,Repetidora CHIRP,146.970000,FM\n")
+        runOnMainSync { screen.importMemories(Uri.fromFile(csv)) }
+        awaitText("1 memória importada.")
+        runOnMainSync { screen.importMemories(Uri.fromFile(csv)) }
+        awaitText("Todos os canais do arquivo já estavam nas memórias.")
+        runOnMainSync { screen.exportMemories(Uri.fromFile(csv)) }
+        awaitText("Memórias exportadas.")
+        check(MemoryCsv.read(csv.readText()).size == DEFAULT_MEMORIES.size + 1)
+        csv.writeText("nada")
+        runOnMainSync { screen.importMemories(Uri.fromFile(csv)) }
+        awaitNode { it.text.startsWith("Este arquivo não é um CSV do CHIRP") }
+        tap(awaitText("Memórias"))
+        dialogNodes { it.text?.startsWith("Repetidora CHIRP") == true }
+        clickDialog("CSV do CHIRP  ›\nImportar ou exportar")
+        dialogNodes { it.text?.toString() == "Exportar\n${DEFAULT_MEMORIES.size + 1} memórias" }
+        screenshot("chirp")
+        clickDialog("Cancelar")
+        notes.add("OK | CSV do CHIRP | importar sem repetir, exportar e recusar outro arquivo")
+    }
+
+    /** Grava cerca de 3 s e devolve o endereço e o nome do arquivo. */
+    private fun record(kind: String, matches: (String) -> Boolean): Pair<Uri, String> {
+        tap(awaitText("Gravar"))
+        dialogNodes { it.text?.toString() == "O que gravar?" }
+        val option = dialogNodes { it.text?.startsWith("$kind") == true && it.text.contains("MB por minuto") }.first()
+        clickDialog(option.text.toString())
+        awaitNode { it.text == "■ 0:03" }
+        tap(awaitNode { it.description == "Parar a gravação" })
+        val saved = awaitNode { it.text.startsWith("Gravação salva em ") }.text.removePrefix("Gravação salva em ")
+        awaitText("Gravar")
+        val name = saved.substringAfterLast('/')
+        check(matches(name)) { "Nome inesperado: $saved" }
+        if (Build.VERSION.SDK_INT < 29) return Uri.fromFile(File(saved)) to name
+        val files = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+        val id = targetContext.contentResolver.query(
+            files, arrayOf(MediaStore.MediaColumns._ID), "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.IS_PENDING} = 0", arrayOf(name), null
+        )!!.use {
+            check(it.moveToFirst()) { "$name não apareceu nos downloads" }
+            it.getLong(0)
+        }
+        return Uri.withAppendedPath(files, id.toString()) to name
+    }
+
+    /** IQ de um transmissor em NFM com subtom, um pacote APRS e quatro teclas DTMF. */
+    private fun writePackets(file: File) {
+        val frame = Ax25Frame("PT2VHF-9", "APRS", listOf("WIDE1-1"), "!1547.50S/04752.90W>088/036Teste do app")
+        var audio = FloatArray(AUDIO_RATE / 2) + afskAudio(frame).map { it * 0.7f } + FloatArray(AUDIO_RATE / 4)
+        for (key in "159#") {
+            val row = DTMF_KEYS.indexOfFirst { key in it }
+            val high = DTMF_HIGH[DTMF_KEYS[row].indexOf(key)]
+            audio = audio + FloatArray(AUDIO_RATE / 5) {
+                val turn = 2 * PI * it / AUDIO_RATE
+                (0.3 * sin(turn * DTMF_LOW[row]) + 0.3 * sin(turn * high)).toFloat()
+            } + FloatArray(AUDIO_RATE / 10)
+        }
+        audio = audio + FloatArray(AUDIO_RATE)
+        val rate = 240_000
+        val recorder = WavRecorder(RandomAccessFile(file, "rw").channel, rate, 2) {}
+        var phase = 0.0
+        val i = FloatArray(4_800)
+        val q = FloatArray(4_800)
+        for (block in 0 until audio.size * 5 / i.size) {
+            for (index in i.indices) {
+                val sample = block * i.size + index
+                val tone = 0.1 * sin(2 * PI * 100 * sample / rate)
+                phase += 2 * PI * (15_000 + 3_000 * (audio[sample / 5] + tone)) / rate
+                i[index] = (0.3 * cos(phase)).toFloat()
+                q[index] = (0.3 * sin(phase)).toFloat()
+            }
+            recorder.write(i, q, i.size)
+            SystemClock.sleep(3)
+        }
+        recorder.close()
+        recorder.join(20_000)
     }
 
     /** Aciona um botão mesmo que esteja fora da parte visível de uma lista horizontal. */

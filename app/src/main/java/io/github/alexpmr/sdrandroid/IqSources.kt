@@ -19,6 +19,8 @@ internal interface IqSource : Closeable {
     val settleBlocks: Int get() = 0
     /** Folga de áudio que cobre o intervalo entre as entregas de IQ. */
     val audioBufferMs: Int get() = 84
+    /** Centro de uma gravação, que não pode ser ressintonizada. */
+    val fixedCenter: Long? get() = null
     fun open(center: Long)
     fun tune(center: Long)
     fun read(i: FloatArray, q: FloatArray)

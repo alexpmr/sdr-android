@@ -80,7 +80,7 @@ internal enum class SpectrumScale(val unit: String, val range: LongRange) {
     fun label(frequency: Long, places: Int = 6): String = "${number(frequency, places)} $unit"
 }
 
-internal enum class SourceKind { MICROPHONE, SIMULATOR, USB, RTL_TCP }
+internal enum class SourceKind { MICROPHONE, SIMULATOR, USB, RTL_TCP, FILE }
 
 /**
  * Fonte ao abrir o app. A escolha salva só vale se ainda puder funcionar; sem ela, usa o SDR conectado,

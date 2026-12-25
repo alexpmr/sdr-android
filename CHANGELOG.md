@@ -1,5 +1,14 @@
 # Histórico do PT2VHF SDR Tool
 
+## 0.10.0-alpha (25/12/2026)
+
+- **Gravar**: áudio ou toda a faixa IQ recebida, em WAV, na pasta Download/PT2VHF SDR (no Android 9, na pasta do app). A frequência central vai no nome do arquivo.
+- **Arquivo WAV IQ** como fonte, de 8 e 16 bits ou float de 32, com qualquer taxa de 8 kS/s a 10 MS/s. A frequência central é lida do nome do arquivo, ou perguntada.
+- **Decodificar**: pacotes APRS com posição, velocidade e altitude, dígitos DTMF e subtom CTCSS, pelo rádio ou pelo microfone.
+- **Ruído**, **Notch** e **Equalizador** no áudio recebido.
+- Memórias: importar e exportar o CSV do CHIRP.
+- A tela de abertura mostra, ao lado do número, a data em que a versão foi gerada.
+
 ## 0.9.0-alpha
 
 - **Scanner** pergunta o que varrer: a banda atual, uma faixa digitada de X a Y MHz, as memórias salvas ou os 22 canais FRS. Em memórias e FRS, cada canal usa o próprio modo e filtro, e o nome aparece no resultado.

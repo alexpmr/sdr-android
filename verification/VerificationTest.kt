@@ -8,6 +8,7 @@ class VerificationTest {
     @Test fun sstv() = run("SstvVerificationKt")
     @Test fun usbDriver() = run("UsbDriverVerificationKt")
     @Test fun tuner() = run("TunerVerificationKt")
+    @Test fun tools() = run("ToolsVerificationKt")
     @Test fun audio() = run("AudioVerificationKt")
 
     private fun run(suite: String, vararg args: String) {

@@ -25,6 +25,8 @@ internal class ReceiverEngine(
     val rate = source.rate
     /** Silencia a saída durante a varredura. */
     @Volatile var muted = false
+    @Volatile var audioOptions = AudioOptions()
+    @Volatile var recording: Recording? = null
     private val requestedCenter = AtomicLong(0)
     @Volatile private var closed = false
     private val worker = Thread(::run, "PT2VHF-IQ")
@@ -48,7 +50,8 @@ internal class ReceiverEngine(
             var mode = current.mode
             var width = current.width
             val autoGain = AutoGain()
-            var center = captureCenter(frequency)
+            val fixed = source.fixedCenter
+            var center = fixed ?: captureCenter(frequency)
             source.open(center)
 
             val sampleCount = rate / 50
@@ -61,6 +64,8 @@ internal class ReceiverEngine(
             var spectrumSize = 1
             var tuned = true
             var gate = 0f
+            var volume = current.volume
+            var effects = AudioProcessor(audioOptions)
             var quietBlocks = QUIET
             var silent = false
             val silence = FloatArray(AUDIO_RATE / 50)
@@ -88,10 +93,11 @@ internal class ReceiverEngine(
                     val passband = tuning.passband
                     return abs(tuning.frequency - center) <= rate * 0.46 - maxOf(abs(passband.first), abs(passband.last))
                 }
+                tuned = fixed == null || reaches(current)
                 while (!closed) {
                     current = tuning
                     val moved = requestedCenter.getAndSet(0)
-                    if (moved != 0L && moved != center) {
+                    if (fixed == null && moved != 0L && moved != center) {
                         receive(moved)
                         tuned = reaches(current)
                         processor = ChannelDsp(rate, frequency - center, mode, width)
@@ -101,26 +107,39 @@ internal class ReceiverEngine(
                         frequency = current.frequency
                         mode = current.mode
                         width = current.width
-                        if (!reaches(current)) receive(captureCenter(frequency))
-                        tuned = true
+                        if (fixed == null && !reaches(current)) receive(captureCenter(frequency))
+                        tuned = fixed == null || reaches(current)
                         processor = ChannelDsp(rate, frequency - center, mode, width)
                         quietBlocks = QUIET
                     }
                     source.read(i, q)
+                    recording?.let {
+                        if (it.center == center) it.wav.write(i, q, i.size)
+                        else if (it.center != null) it.wav.close("A faixa recebida mudou.")
+                    }
                     val count = if (tuned) processor.process(i, q, audio) else audio.size.also { audio.fill(0f) }
                     val levelDb = if (tuned) processor.levelDb else -120f
                     onAudio(audio, count, frequency, mode)
                     if (AutoGain.appliesTo(mode)) autoGain.process(audio, count)
+                    val options = audioOptions
+                    if (!effects.matches(options)) effects = AudioProcessor(options)
+                    effects.process(audio, count)
                     val threshold = if (current.autoSquelch) noise.threshold(rate, spectrumSize, width, quietBlocks < QUIET)
                         else current.squelch
                     // A voz em SSB e CW tem pausas, e o canal continua aberto durante elas.
                     val step = if (mode == RadioMode.USB || mode == RadioMode.LSB || mode == RadioMode.CW) 1 else HANG
                     quietBlocks = if (threshold == null || levelDb >= threshold) 0 else minOf(quietBlocks + step, QUIET)
                     val isOpen = tuned && quietBlocks < QUIET
-                    val targetGain = if (isOpen && !muted) current.volume else 0f
+                    val targetGain = if (isOpen && !muted) 1f else 0f
                     for (index in 0 until count) {
                         gate += (targetGain - gate) * 0.014f
                         audio[index] *= gate
+                    }
+                    // A gravação sai como se ouve, mas não depende do volume.
+                    if (!muted) recording?.takeIf { it.center == null }?.wav?.write(audio, null, count)
+                    for (index in 0 until count) {
+                        volume += (current.volume - volume) * 0.014f
+                        audio[index] *= volume
                     }
                     if (muted) silent = true
                     else {

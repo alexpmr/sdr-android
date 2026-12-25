@@ -19,6 +19,10 @@ O PT2VHF SDR Tool transforma o celular em um receptor de rádio definido por sof
 • Scanner da banda, de uma faixa digitada, das memórias ou dos canais FRS, e sintonia automática.
 • Análise de áudio pelo microfone, de 0 a 24 kHz, com o tom mais forte em Hz.
 • Squelch ajustável ou automático e nível do sinal em dBFS.
+• Redução de ruído, notch e equalizador.
+• Gravação de áudio e de IQ em WAV, e reprodução de arquivos WAV IQ.
+• Decodificadores de APRS, DTMF e CTCSS.
+• Memórias em CSV do CHIRP, para importar e exportar.
 • Recepção de imagens SSTV pelo SDR, pelo microfone ou por arquivo WAV: Robot 36 e 72, Martin M1 e M2, Scottie S1 e S2 e PD120.
 • Sem anúncios, sem cadastro e sem coleta de dados.
 
@@ -30,9 +34,12 @@ Esta é uma versão de testes. A faixa de frequências depende do dongle, e o co
 
 O aplicativo apenas recebe. Respeite a legislação do seu país sobre a escuta de radiocomunicações.
 
-## Notas da versão 0.9.0-alpha (máximo de 500 caracteres)
+## Notas da versão 0.10.0-alpha (máximo de 500 caracteres)
 
-• Scanner: escolha entre a banda atual, uma faixa de X a Y MHz, as memórias salvas ou os 22 canais FRS.
-• O scanner não fica mais preso em portadoras fixas do dongle e detecta sinais mais fracos.
-• Cada memória é varrida no próprio modo, com o nome no resultado.
-• Botão Ignorar, para pular um sinal durante a varredura.
+• Grave o áudio ou toda a faixa IQ, e abra gravações WAV IQ.
+• Decodificadores de APRS, DTMF e CTCSS.
+• Redução de ruído, notch e equalizador.
+• Memórias em CSV do CHIRP.
+• Scanner: banda atual, faixa de X a Y MHz, memórias ou os 22 canais FRS.
+• O scanner não fica mais preso em portadoras fixas do dongle, e o botão Ignorar pula um sinal.
+• Data da versão na tela de abertura.

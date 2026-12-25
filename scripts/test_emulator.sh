@@ -12,7 +12,7 @@ adb shell settings put global hide_error_dialogs 1
 adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null || true
 
 failed=0
-for scenario in receiver tuner usb mic update; do
+for scenario in receiver tuner tools usb mic update; do
   adb shell pm clear "$app" > /dev/null
   adb logcat -c || true
   adb shell am instrument -w -r -e scenario "$scenario" \

@@ -1,5 +1,7 @@
-• O scanner pergunta o que varrer: a banda atual, uma faixa digitada, as memórias ou os 22 canais FRS.
-• Ele não fica mais preso em sinais fixos gerados pelo próprio dongle.
-• Corrigida a leitura de sinal atrasado ao trocar de faixa.
-• Sinais mais fracos são detectados.
-• Botão Ignorar, para não parar mais em um sinal durante a varredura.
+• Grave o áudio ou toda a faixa IQ, e abra gravações WAV IQ.
+• Decodificadores de APRS, DTMF e CTCSS.
+• Redução de ruído, notch e equalizador.
+• Memórias em CSV do CHIRP.
+• Scanner: banda atual, faixa de X a Y MHz, memórias ou os 22 canais FRS.
+• O scanner não fica mais preso em portadoras fixas do dongle, e o botão Ignorar pula um sinal.
+• Data da versão na tela de abertura.
