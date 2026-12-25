@@ -277,7 +277,7 @@ class ReceiverGestureVerification : Instrumentation() {
         runOnMainSync { screen.openIq(Uri.fromFile(packets), packets.name) }
         awaitText("Arquivo IQ  ▾")
         tap(awaitText("Decodificar"))
-        tap(awaitText("APRS 145,570"))
+        tap(awaitStill { it.text == "APRS 145,570" }) // Abrir o painel rola a tela.
         awaitFrequency { it == 145_570_000L }
         tap(awaitText("Ligar"))
         awaitNode { it.text == "CTCSS  ·  100,0 Hz" }
@@ -285,9 +285,10 @@ class ReceiverGestureVerification : Instrumentation() {
         awaitNode { it.text.contains("PT2VHF-9") && it.text.contains("15,7917° S 47,8817° O") && it.text.contains("67 km/h, 88°") }
         SystemClock.sleep(700)
         screenshot("decodificadores")
-        tap(awaitText("Limpar"))
+        tap(awaitStill { it.text == "Limpar" })
         tap(awaitText("Desligar"))
-        tap(awaitText("Decodificar"))
+        awaitText("DESLIGADO")
+        tap(awaitStill { it.text == "Decodificar" })
         SystemClock.sleep(1_000)
         notes.add("OK | decodificadores | APRS com posição, DTMF e CTCSS de um arquivo IQ em NFM")
 
