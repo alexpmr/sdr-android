@@ -4,7 +4,14 @@ Os itens daqui só são implementados quando for pedida uma versão nova. Todo r
 
 ## Aberto
 
-Nenhum item no momento.
+### Modo Auto (pedido em 25/12/2026)
+
+> modo, adicionar Auto, que como no app pc, detecta o modo ideal a detectar.
+
+- [ ] Opção "Auto" no seletor de modo, que analisa o sinal sintonizado e aplica o modo ideal.
+  - Referência no PC: `detect_mode` em `pt2vhf/dsp/assist.py` e `choose_mode`/`_auto_result` em `pt2vhf/ui/main_window.py`. A detecção reconhece WFM, NFM, AM, USB, LSB e CW, ajusta também a largura do filtro e a sintonia, e não muda nada quando a confiança é menor que 55%.
+  - Como no PC, analisar a cada nova sintonia, mostrar qual modo foi detectado (por exemplo, `AUTO·NFM`) e desligar o Auto quando um modo for escolhido à mão.
+  - Definir a convivência com o USB/LSB automático em HF, que já existe desde a 0.8.0 e só segue a frequência.
 
 ## Resolvido
 
