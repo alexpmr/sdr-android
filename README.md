@@ -2,7 +2,7 @@
 
 Receptor SDR Android em versão alfa. A abertura apresenta a identidade PT2VHF com espectro e waterfall por cinco segundos em primeiro plano.
 
-A versão em desenvolvimento é **0.10.0-alpha**. Consulte o [histórico de versões](CHANGELOG.md), o [plano de trabalho](docs/plano-de-trabalho.md) e os relatórios de teste [do receptor](docs/testes-0.2.0.md), [dos gestos e do scanner](docs/testes-0.3.0.md), [do SSTV](docs/testes-0.4.0-sstv.md), [do RTL-SDR por USB](docs/testes-0.5.0-usb.md) e [da análise de áudio](docs/testes-0.6.0-audio.md).
+A versão em desenvolvimento é **0.11.0-alpha**. Consulte o [histórico de versões](CHANGELOG.md), o [plano de trabalho](docs/plano-de-trabalho.md) e os relatórios de teste [do receptor](docs/testes-0.2.0.md), [dos gestos e do scanner](docs/testes-0.3.0.md), [do SSTV](docs/testes-0.4.0-sstv.md), [do RTL-SDR por USB](docs/testes-0.5.0-usb.md) e [da análise de áudio](docs/testes-0.6.0-audio.md).
 
 ## Recepção
 
@@ -12,6 +12,7 @@ A versão em desenvolvimento é **0.10.0-alpha**. Consulte o [histórico de vers
 - **rtl_tcp** conecta ao endereço e à porta definidos no seletor de fonte. Selecione o servidor, volte ao painel e toque em **Ligar**. Use um servidor em rede confiável. A faixa sintonizável depende do dongle e do driver do servidor.
 - **Bandas** traz 23 faixas do plano do app para PC, de 160 m a 23 cm, com FM, aviação, marítimo, PX, 433 MHz e 915 MHz. Cada uma volta à última frequência usada; tocar na banda atual leva ao ponto de partida dela. Em HF, o modo muda sozinho ao trocar de banda, e o escolhido à mão vale enquanto a sintonia continua nela.
 - Os modos são NFM, WFM, AM, USB, LSB, CW, DSB e RAW. **Filtro** escolhe a largura, lembrada em cada modo, e **Passo** define o salto dos botões, de 10 Hz a 100 kHz. No automático, o passo é o da banda.
+- **AUTO** detecta o modo do sinal sintonizado: analisa 2,5 s de IQ, reconhece NFM, WFM, AM, USB, LSB e CW pela largura, portadora, envoltória e harmônicos da voz, e ajusta também o filtro e a sintonia. Uma portadora sem modulação não muda o modo. Escolher um modo desliga o Auto.
 - **VFO A/B** alterna entre duas sintonias, cada uma com frequência, modo e filtro. **Memórias** guarda frequências com nome e já traz alguns exemplos, além da categoria **FRS** com os 22 canais.
 - Em AM, USB, LSB, CW, DSB e RAW o ganho automático iguala o volume de sinais fracos e fortes.
 - Ajuste a frequência pelos botões, pela entrada em MHz ou tocando no espectro. O gráfico mostra os limites da captura, o canal demodulado e o histórico do waterfall.

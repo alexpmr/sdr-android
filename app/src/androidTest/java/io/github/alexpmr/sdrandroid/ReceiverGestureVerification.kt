@@ -220,6 +220,28 @@ class ReceiverGestureVerification : Instrumentation() {
         tap(awaitText("Ligar"))
         awaitText("RECEBENDO")
 
+        press("RAW")
+        press("AUTO")
+        awaitNode { it.text == "AUTO · NFM" }
+        for ((frequency, mode) in listOf("145,65" to "AM", "145,8" to "CW", "98,1" to "WFM")) {
+            selectFrequency(frequency)
+            awaitNode { it.text == "AUTO · $mode" }
+            awaitNode { it.text.startsWith("Auto: $mode") }
+        }
+        selectFrequency("145,43")
+        awaitNode { it.text == "AUTO · NFM" }
+        awaitNode { it.text.startsWith("Auto: NFM") }
+        awaitFrequency { it == 145_430_000L }
+        screenshot("modo-auto")
+        press("NFM")
+        awaitNode { it.text == "AUTO" }
+        check(isSelected("NFM"))
+        selectFrequency("145,65")
+        SystemClock.sleep(5_000)
+        check(isSelected("NFM")) { "O modo mudou com o Auto desligado." }
+        selectFrequency("145,43")
+        notes.add("OK | modo Auto | NFM, AM, CW e WFM detectados, sem sair do canal, e desligado ao escolher um modo")
+
         tap(awaitText("Ruído"))
         clickDialog("Forte")
         awaitText("Ruído forte")

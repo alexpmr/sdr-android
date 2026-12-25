@@ -1,7 +1,3 @@
-• Grave o áudio ou toda a faixa IQ, e abra gravações WAV IQ.
-• Decodificadores de APRS, DTMF e CTCSS.
-• Redução de ruído, notch e equalizador.
-• Memórias em CSV do CHIRP.
-• Scanner: banda atual, faixa de X a Y MHz, memórias ou os 22 canais FRS.
-• O scanner não fica mais preso em portadoras fixas do dongle, e o botão Ignorar pula um sinal.
-• Data da versão na tela de abertura.
+• Modo AUTO: detecta se o sinal é NFM, WFM, AM, USB, LSB ou CW e ajusta o modo, o filtro e a sintonia.
+• O AUTO espera o sinal aparecer e repete a análise a cada nova sintonia. Escolher um modo o desliga.
+• Para refazer a análise, toque em AUTO de novo.

@@ -13,7 +13,7 @@ Receptor SDR com espectro e waterfall para RTL-SDR por USB OTG ou rtl_tcp.
 O PT2VHF SDR Tool transforma o celular em um receptor de rádio definido por software. Conecte um dongle RTL-SDR com um cabo USB OTG, use um servidor rtl_tcp da sua rede, analise o som captado pelo microfone ou experimente o simulador. Os dois últimos funcionam sem nenhum equipamento.
 
 • Espectro e waterfall ao vivo, com zoom por pinça, arraste lateral, sete paletas e contraste automático.
-• Modos NFM, WFM, AM, USB, LSB, CW, DSB e RAW, com largura do filtro ajustável.
+• Modos NFM, WFM, AM, USB, LSB, CW, DSB e RAW, com detecção automática e largura do filtro ajustável.
 • Seletor de 23 bandas, VFO A/B, passo de sintonia, memórias e os 22 canais FRS.
 • Sintonia por toque no gráfico, por botões ou digitando a frequência em MHz.
 • Scanner da banda, de uma faixa digitada, das memórias ou dos canais FRS, e sintonia automática.
@@ -34,12 +34,8 @@ Esta é uma versão de testes. A faixa de frequências depende do dongle, e o co
 
 O aplicativo apenas recebe. Respeite a legislação do seu país sobre a escuta de radiocomunicações.
 
-## Notas da versão 0.10.0-alpha (máximo de 500 caracteres)
+## Notas da versão 0.11.0-alpha (máximo de 500 caracteres)
 
-• Grave o áudio ou toda a faixa IQ, e abra gravações WAV IQ.
-• Decodificadores de APRS, DTMF e CTCSS.
-• Redução de ruído, notch e equalizador.
-• Memórias em CSV do CHIRP.
-• Scanner: banda atual, faixa de X a Y MHz, memórias ou os 22 canais FRS.
-• O scanner não fica mais preso em portadoras fixas do dongle, e o botão Ignorar pula um sinal.
-• Data da versão na tela de abertura.
+• Modo AUTO: detecta se o sinal é NFM, WFM, AM, USB, LSB ou CW e ajusta o modo, o filtro e a sintonia.
+• O AUTO espera o sinal aparecer e repete a análise a cada nova sintonia. Escolher um modo o desliga.
+• Para refazer a análise, toque em AUTO de novo.

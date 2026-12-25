@@ -1,6 +1,6 @@
 # Política de Privacidade do PT2VHF SDR Tool para Android
 
-Última atualização: 25 de dezembro de 2026 (versão 0.10.0-alpha)
+Última atualização: 25 de dezembro de 2026 (versão 0.11.0-alpha)
 
 Esta política se aplica ao aplicativo **PT2VHF SDR Tool** para Android (`com.pt2vhf.sdr`).
 

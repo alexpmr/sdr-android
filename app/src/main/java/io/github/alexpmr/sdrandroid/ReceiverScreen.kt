@@ -49,6 +49,10 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
                 autoSquelch = prefs.getBoolean("squelch.auto", false)
             )
         }
+    private var autoMode = prefs.getBoolean("mode.auto", false)
+    /** Sintonia deixada pela última detecção. Ajustes finos em volta dela não refazem a análise. */
+    private var detectedAt: Tuning? = null
+    private val analyzeMode = Runnable { requestMode() }
     private var chosenStep = prefs.getLong("step", 0).takeIf { it in STEPS }
     private val currentStep get() = chosenStep ?: defaultStep(tuning)
     private var onVfoB = prefs.getBoolean("vfo.b", false)
@@ -168,9 +172,11 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         }, spaced(5))
     }
     private val modeButtons = RadioMode.entries.associateWith { mode ->
-        control(mode.label) { recall(tuning.frequency, mode) }
+        control(mode.label) { chooseMode(mode) }
     }
+    private val autoModeButton = control("AUTO") { startAutoMode() }
     private val modes = horizontalScroll {
+        addView(autoModeButton, LinearLayout.LayoutParams(-2, dp(41)).apply { marginEnd = dp(5) })
         for (button in modeButtons.values) {
             addView(button, LinearLayout.LayoutParams(-2, dp(41)).apply { marginEnd = dp(5) })
         }
@@ -314,6 +320,7 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         val running = engine ?: return
         recording?.wav?.close()
         engine = null
+        removeCallbacks(analyzeMode)
         running.close()
         sstv.radioStopped()
         audioManager.abandonAudioFocusRequest(audioFocus)
@@ -425,6 +432,8 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         if (session == token) {
             status.text = text
             status.setTextColor(ACCENT)
+            detectedAt = null
+            scheduleMode()
         }
     }
 
@@ -861,6 +870,59 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
     private fun recall(frequency: Long, mode: RadioMode, width: Int = savedWidth(mode)) =
         changeTuning(tuning.copy(frequency = frequency, mode = mode, width = width))
 
+    private fun chooseMode(mode: RadioMode) {
+        if (autoMode) {
+            autoMode = false
+            prefs.edit().putBoolean("mode.auto", false).apply()
+            removeCallbacks(analyzeMode)
+            (engine as? ReceiverEngine)?.cancelDetection()
+            showMessage(null)
+        }
+        recall(tuning.frequency, mode)
+        updateTuner()
+    }
+
+    /** Liga o modo Auto ou, se já estiver ligado, analisa o sinal outra vez. */
+    private fun startAutoMode() {
+        autoMode = true
+        detectedAt = null
+        prefs.edit().putBoolean("mode.auto", true).apply()
+        updateTuner()
+        showMessage(
+            if (engine is ReceiverEngine) "Auto: analisando o sinal. Sem sinal, o modo atual continua."
+            else "Auto ligado. O modo é detectado quando a recepção estiver ligada."
+        )
+        scheduleMode()
+    }
+
+    private fun scheduleMode(delay: Long = 250) {
+        removeCallbacks(analyzeMode)
+        if (autoMode && detectedAt == null && bandScan == null && engine is ReceiverEngine) postDelayed(analyzeMode, delay)
+    }
+
+    private fun requestMode() {
+        val receiver = engine as? ReceiverEngine ?: return
+        receiver.detectMode { frequency, guess ->
+            activity.runOnUiThread {
+                if (engine === receiver && autoMode && bandScan == null && detectedAt == null) modeDetected(frequency, guess)
+            }
+        }
+    }
+
+    private fun modeDetected(frequency: Long, guess: ModeGuess?) {
+        if (frequency != tuning.frequency) return // A sintonia mudou durante a análise, e outra já foi pedida.
+        if (guess == null || !guess.certain) {
+            // O sinal pode aparecer depois: continua de olho na frequência.
+            scheduleMode(1_000)
+            return
+        }
+        val value = guess.apply(tuning)
+        detectedAt = value
+        changeTuning(value)
+        updateTuner()
+        showMessage("Auto: ${guess.mode.label}, ${guess.reason}.")
+    }
+
     private fun current(name: String = "") = Memory(name, tuning.frequency, tuning.mode, tuning.width)
 
     private fun recall(memory: Memory) =
@@ -1040,6 +1102,13 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
             }
             .apply()
         updateTuner()
+        if (value.frequency != previous.frequency) {
+            val known = detectedAt
+            if (known == null || value.mode != known.mode || abs(value.frequency - known.frequency) > known.width / 2) {
+                detectedAt = null
+                scheduleMode()
+            }
+        }
     }
 
     private fun updateTuner() {
@@ -1048,7 +1117,12 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         frequency.text = display
         frequency.contentDescription = "Ajustar frequência. $display"
         squelch.text = if (tuning.autoSquelch) "SQL  auto" else tuning.squelch?.let { "SQL  ${it.toInt()}" } ?: "SQL  aberto"
-        for ((mode, button) in modeButtons) highlight(button, mode == tuning.mode)
+        for ((mode, button) in modeButtons) highlight(button, !autoMode && mode == tuning.mode)
+        highlight(autoModeButton, autoMode)
+        val auto = if (autoMode) "AUTO · ${tuning.mode.label}" else "AUTO"
+        if (autoModeButton.text.toString() != auto) autoModeButton.text = auto
+        autoModeButton.contentDescription = if (autoMode) "Modo automático, agora em ${tuning.mode.label}. Tocar para analisar de novo"
+            else "Detectar o modo automaticamente"
         val band = bandFor(tuning.frequency)
         for ((option, button) in bandButtons) highlight(button, option == band)
         if (band != shownBand) {
@@ -1260,6 +1334,8 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         scanButton.text = if (enabled) "Parar scanner" else "Scanner"
         if (enabled && receiver != null && create != null) {
             showMessage(null)
+            removeCallbacks(analyzeMode)
+            receiver.cancelDetection()
             bandScan = create(receiver.rate, lastFrame?.center ?: captureCenter(tuning.frequency))
                 .also { follow(it.begin(SystemClock.uptimeMillis())) }
         }
@@ -1269,7 +1345,11 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         if (enabled) {
             refreshScanner(force = true)
             scanPanel.post { scanPanel.requestRectangleOnScreen(Rect(0, 0, scanPanel.width, scanPanel.height)) }
-        } else interrupted?.let { scanStatus.text = "Scanner parado  ·  ${countSignals(it.hits.size)}" }
+        } else {
+            detectedAt = null
+            scheduleMode()
+            interrupted?.let { scanStatus.text = "Scanner parado  ·  ${countSignals(it.hits.size)}" }
+        }
     }
 
     private fun updateScanOptions() {
