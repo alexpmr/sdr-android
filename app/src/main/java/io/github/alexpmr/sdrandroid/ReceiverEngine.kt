@@ -11,6 +11,7 @@ import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
 
 internal class ReceiverEngine(
@@ -28,11 +29,19 @@ internal class ReceiverEngine(
     @Volatile var audioOptions = AudioOptions()
     @Volatile var recording: Recording? = null
     private val requestedCenter = AtomicLong(0)
+    private val modeRequest = AtomicReference<ModeRequest?>()
     @Volatile private var closed = false
     private val worker = Thread(::run, "PT2VHF-IQ")
 
     /** Recebe outra faixa sem mexer no VFO, que pode ficar fora dela. */
     fun moveCenter(center: Long) = requestedCenter.set(center.coerceIn(MIN_FREQUENCY, MAX_FREQUENCY))
+
+    /** Analisa o sinal sintonizado. Trocar a frequência ou o centro no meio recomeça a captura; um pedido novo substitui o anterior. */
+    fun detectMode(onResult: (Long, ModeGuess?) -> Unit) = modeRequest.set(ModeRequest(onResult))
+
+    fun cancelDetection() = modeRequest.set(null)
+
+    private class ModeRequest(val onResult: (Long, ModeGuess?) -> Unit)
 
     fun start() = worker.start()
 
@@ -70,6 +79,9 @@ internal class ReceiverEngine(
             var silent = false
             val silence = FloatArray(AUDIO_RATE / 50)
             var frameIndex = 0
+            var analyzed: ModeRequest? = null
+            var capture: ModeCapture? = null
+            var captured = 0L to 0L
             onConnected()
 
             PcmPlayer(source.audioBufferMs).use { player ->
@@ -116,6 +128,28 @@ internal class ReceiverEngine(
                     recording?.let {
                         if (it.center == center) it.wav.write(i, q, i.size)
                         else if (it.center != null) it.wav.close("A faixa recebida mudou.")
+                    }
+                    val request = modeRequest.get()
+                    if (request == null || !tuned || muted) capture = null
+                    else {
+                        if (capture == null || request !== analyzed || captured != frequency to center) {
+                            analyzed = request
+                            captured = frequency to center
+                            capture = ModeCapture(rate, frequency - center, MODE_SECONDS)
+                        }
+                        val filled = capture
+                        if (filled.add(i, q)) {
+                            capture = null
+                            modeRequest.compareAndSet(request, null)
+                            val (at, middle) = captured
+                            Thread({
+                                Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+                                val guess = runCatching {
+                                    ModeDetector.detect(filled.i, filled.q, (middle - at).toDouble())
+                                }.getOrNull()
+                                if (!closed) request.onResult(at, guess)
+                            }, "PT2VHF-Modo").start()
+                        }
                     }
                     val count = if (tuned) processor.process(i, q, audio) else audio.size.also { audio.fill(0f) }
                     val levelDb = if (tuned) processor.levelDb else -120f
@@ -171,6 +205,7 @@ internal class ReceiverEngine(
         /** Blocos de 20 ms abaixo do squelch até silenciar em USB, LSB e CW. Nos demais modos, [HANG] vezes menos. */
         const val QUIET = 40
         const val HANG = 5
+        const val MODE_SECONDS = 2.5
     }
 
     private fun readableError(error: Exception): String = when (error) {

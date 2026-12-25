@@ -1,5 +1,10 @@
 # Histórico do PT2VHF SDR Tool
 
+## 0.11.0-alpha (25/12/2026)
+
+- Modo **AUTO**: a cada nova sintonia, analisa o sinal por 2,5 s, reconhece NFM, WFM, AM, USB, LSB ou CW e ajusta o modo, o filtro e, se preciso, a sintonia. Sem um sinal que dê certeza, o modo atual continua e a análise se repete.
+- Tocar em **AUTO** de novo refaz a análise. Escolher um modo desliga o Auto, e durante o scanner ele fica em pausa.
+
 ## 0.10.0-alpha (25/12/2026)
 
 - **Gravar**: áudio ou toda a faixa IQ recebida, em WAV, na pasta Download/PT2VHF SDR (no Android 9, na pasta do app). A frequência central vai no nome do arquivo.

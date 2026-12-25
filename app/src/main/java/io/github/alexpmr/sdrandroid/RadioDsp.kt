@@ -317,11 +317,60 @@ private class ComplexFir(rate: Int, private val factor: Int, low: Int, high: Int
     }
 }
 
-internal class SpectrumFft(private val size: Int = 2_048) {
+/** Taxa do IQ entregue ao detector de modo. */
+internal const val MODE_RATE = 240_000
+
+/** Traz para 0 Hz o que está em [offset], filtra e reduz a taxa em [factor] vezes. */
+internal class Baseband(rate: Int, offset: Double, private val factor: Int, low: Int, high: Int, taps: Int) {
+    private val oscillator = Oscillator(-offset, rate)
+    private val fir = ComplexFir(rate, factor, low, high, taps)
+
+    fun process(inputI: FloatArray, inputQ: FloatArray, output: (Float, Float) -> Unit) {
+        for (index in inputI.indices) {
+            val i = inputI[index] * oscillator.i - inputQ[index] * oscillator.q
+            val q = inputQ[index] * oscillator.i + inputI[index] * oscillator.q
+            oscillator.step()
+            if (fir.push(i.toFloat(), q.toFloat())) output(fir.i, fir.q)
+        }
+    }
+
+    fun filter(inputI: FloatArray, inputQ: FloatArray): Pair<FloatArray, FloatArray> {
+        val i = FloatArray(inputI.size / factor)
+        val q = FloatArray(inputI.size / factor)
+        var count = 0
+        process(inputI, inputQ) { x, y ->
+            i[count] = x
+            q[count++] = y
+        }
+        return i to q
+    }
+}
+
+/** Junta [seconds] de IQ em volta do VFO para o detector de modo. */
+internal class ModeCapture(rate: Int, offset: Long, seconds: Double) {
+    private val baseband = Baseband(rate, offset.toDouble(), rate / MODE_RATE, -110_000, 110_000, 97)
+    val i = FloatArray((MODE_RATE * seconds).toInt())
+    val q = FloatArray(i.size)
+    private var count = 0
+
+    /** Verdadeiro quando a captura se completa. */
+    fun add(inputI: FloatArray, inputQ: FloatArray): Boolean {
+        baseband.process(inputI, inputQ) { x, y ->
+            if (count < i.size) {
+                i[count] = x
+                q[count++] = y
+            }
+        }
+        return count == i.size
+    }
+}
+
+/** Com [frame] menor que [size], só o trecho de [frame] amostras recebe a janela e o resto fica em zero. */
+internal class SpectrumFft(private val size: Int = 2_048, private val frame: Int = size) {
     private val bits = Integer.numberOfTrailingZeros(size)
     private val i = FloatArray(size)
     private val q = FloatArray(size)
-    private val window = FloatArray(size) { index -> (0.5 - 0.5 * cos(2 * PI * index / (size - 1))).toFloat() }
+    private val window = FloatArray(frame) { index -> (0.5 - 0.5 * cos(2 * PI * index / (frame - 1))).toFloat() }
     private val normal = window.sum()
     private val cosine = FloatArray(size / 2) { cos(-2 * PI * it / size).toFloat() }
     private val sine = FloatArray(size / 2) { sin(-2 * PI * it / size).toFloat() }
@@ -362,7 +411,11 @@ internal class SpectrumFft(private val size: Int = 2_048) {
     private fun decibels(power: Float) = 10f * log10(power + 1e-12f)
 
     private fun transform(sourceI: FloatArray, sourceQ: FloatArray, start: Int) {
-        for (index in 0 until size) {
+        if (frame < size) {
+            i.fill(0f)
+            q.fill(0f)
+        }
+        for (index in 0 until frame) {
             val target = Integer.reverse(index) ushr (32 - bits)
             i[target] = sourceI[start + index] * window[index]
             q[target] = sourceQ[start + index] * window[index]
