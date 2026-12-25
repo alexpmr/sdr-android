@@ -20,7 +20,7 @@ O PT2VHF SDR Tool transforma o celular em um receptor de rádio definido por sof
 • Análise de áudio pelo microfone, de 0 a 24 kHz, com o tom mais forte em Hz.
 • Squelch ajustável ou automático e nível do sinal em dBFS.
 • Redução de ruído, notch e equalizador.
-• Gravação de áudio e de IQ em WAV, e reprodução de arquivos WAV IQ.
+• Gravação de áudio e de IQ em WAV, e reprodução de arquivos WAV IQ como se fossem ao vivo, com pausa e linha do tempo.
 • Decodificadores de APRS, DTMF e CTCSS.
 • Memórias em CSV do CHIRP, para importar e exportar.
 • Recepção de imagens SSTV pelo SDR, pelo microfone ou por arquivo WAV: Robot 36 e 72, Martin M1 e M2, Scottie S1 e S2 e PD120.

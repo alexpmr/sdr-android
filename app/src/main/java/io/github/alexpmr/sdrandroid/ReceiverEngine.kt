@@ -125,10 +125,19 @@ internal class ReceiverEngine(
                         quietBlocks = QUIET
                     }
                     source.read(i, q)
-                    recording?.let {
-                        if (it.center == center) it.wav.write(i, q, i.size)
-                        else if (it.center != null) it.wav.close("A faixa recebida mudou.")
+                    if (fixed != null) {
+                        val next = source.fixedCenter ?: center
+                        if (source.takeJump() || next != center) {
+                            center = next
+                            tuned = reaches(current)
+                            processor = ChannelDsp(rate, frequency - center, mode, width)
+                            quietBlocks = QUIET
+                            fft.reset()
+                            noise.reset()
+                            frameIndex = 0
+                        }
                     }
+                    recording?.takeIf { it.iq }?.wav?.write(i, q, i.size, center)
                     val request = modeRequest.get()
                     if (request == null || !tuned || muted) capture = null
                     else {
@@ -170,7 +179,7 @@ internal class ReceiverEngine(
                         audio[index] *= gate
                     }
                     // A gravação sai como se ouve, mas não depende do volume.
-                    if (!muted) recording?.takeIf { it.center == null }?.wav?.write(audio, null, count)
+                    if (!muted) recording?.takeIf { !it.iq }?.wav?.write(audio, null, count)
                     for (index in 0 until count) {
                         volume += (current.volume - volume) * 0.014f
                         audio[index] *= volume

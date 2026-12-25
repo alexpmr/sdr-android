@@ -14,8 +14,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** Gravação em andamento. [center] só existe em IQ, que termina se a faixa recebida mudar. */
-internal class Recording(val wav: WavRecorder, val center: Long?)
+/** Gravação em andamento, de áudio ou de toda a faixa recebida em IQ. */
+internal class Recording(val wav: WavRecorder, val iq: Boolean)
 
 /** Arquivo novo em Download/PT2VHF SDR. O Android 9 só permite sem autorização a pasta do próprio app. */
 internal class RecordingFile private constructor(

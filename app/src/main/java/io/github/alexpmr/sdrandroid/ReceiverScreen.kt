@@ -29,6 +29,8 @@ import android.widget.TextView
 import android.widget.Toast
 import java.io.Closeable
 import java.io.IOException
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
@@ -218,6 +220,42 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
             }, LinearLayout.LayoutParams(0, dp(38), 1f)
         )
     }
+    private var player: WavIqSource? = null
+    private var dragging = false
+    private val playButton = compact { togglePlayback() }
+    private val loopButton = compact { toggleLoop() }.apply { text = "Repetir" }
+    private val timelineText = label("", 13f, SPLASH_MUTED).apply { gravity = Gravity.CENTER }
+    private val timelineBar = SeekBar(activity).apply {
+        max = TIMELINE
+        contentDescription = "Posição na gravação"
+        progressTintList = ColorStateList.valueOf(ACCENT)
+        thumbTintList = ColorStateList.valueOf(ACCENT)
+        setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(view: SeekBar, value: Int, fromUser: Boolean) {
+                val total = player?.total ?: return
+                if (!fromUser) return
+                // Leitores de tela mudam a posição sem arrastar.
+                if (dragging) showTime(value * total / TIMELINE) else seekTo(value * total / TIMELINE)
+            }
+            override fun onStartTrackingTouch(view: SeekBar) { dragging = true }
+            override fun onStopTrackingTouch(view: SeekBar) {
+                dragging = false
+                player?.total?.let { seekTo(view.progress * it / TIMELINE) }
+            }
+        })
+    }
+    private val timeline = LinearLayout(activity).apply {
+        orientation = LinearLayout.VERTICAL
+        visibility = GONE
+        addView(timelineText)
+        addView(timelineBar, LinearLayout.LayoutParams(-1, dp(38)))
+        addView(row {
+            addView(compact { skip(-10) }.apply { text = "−10 s" }, LinearLayout.LayoutParams(0, dp(41), 1f))
+            addView(playButton, LinearLayout.LayoutParams(0, dp(41), 1f).apply { marginStart = dp(5) })
+            addView(compact { skip(10) }.apply { text = "+10 s" }, LinearLayout.LayoutParams(0, dp(41), 1f).apply { marginStart = dp(5) })
+            addView(loopButton, LinearLayout.LayoutParams(0, dp(41), 1f).apply { marginStart = dp(5) })
+        })
+    }
     private val presets = horizontalScroll {
         for (preset in DEMO_PRESETS) {
             addView(control(preset.name) {
@@ -275,6 +313,7 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
                 addView(control, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(5) })
             }
         }, spaced(8))
+        content.addView(timeline, spaced(8))
         content.addView(colorsPanel, spaced(7))
         content.addView(scanPanel, spaced(7))
 
@@ -320,6 +359,9 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         val running = engine ?: return
         recording?.wav?.close()
         engine = null
+        player = null
+        dragging = false
+        timeline.visibility = GONE
         removeCallbacks(analyzeMode)
         running.close()
         sstv.radioStopped()
@@ -452,6 +494,7 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
                         val level = levelText(latest)
                         if (signal.text.toString() != level) signal.text = level
                         updateRecording()
+                        updateTimeline()
                     }
                 }
             }
@@ -539,7 +582,7 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         showMessage(null)
         Thread({
             val opened = runCatching {
-                WavIqSource(file.center) {
+                WavIqSource(file.center, loop = prefs.getBoolean("file.loop", true)) {
                     activity.contentResolver.openInputStream(file.uri) ?: throw IOException("arquivo indisponível.")
                 }
             }
@@ -555,11 +598,65 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
                         "Não foi possível abrir o arquivo IQ: ${opened.exceptionOrNull()?.localizedMessage ?: "formato inválido"}"
                     )
                 } else {
-                    if (abs(tuning.frequency - file.center) > wav.fileRate * 0.46) recall(file.start, tuning.mode)
-                    receive(wav)
+                    val center = wav.fixedCenter
+                    if (abs(tuning.frequency - center) > wav.fileRate * 0.46) recall(center + file.offset, tuning.mode)
+                    if (receive(wav)) {
+                        player = wav
+                        timeline.visibility = VISIBLE
+                        updateTimeline()
+                    }
                 }
             }
         }, "PT2VHF-IQ-WAV").start()
+    }
+
+    private fun togglePlayback() {
+        val wav = player ?: return
+        wav.pause(!wav.paused)
+        updateTimeline()
+    }
+
+    private fun toggleLoop() {
+        val wav = player ?: return
+        wav.loop = !wav.loop
+        prefs.edit().putBoolean("file.loop", wav.loop).apply()
+        updateTimeline()
+    }
+
+    private fun skip(seconds: Int) {
+        val wav = player ?: return
+        seekTo(wav.position + seconds.toLong() * wav.fileRate)
+    }
+
+    private fun seekTo(frame: Long) {
+        player?.seek(frame)
+        updateTimeline()
+    }
+
+    private fun updateTimeline() {
+        val wav = player ?: return
+        val total = wav.total
+        // Um arquivo sem duração conhecida toca, mas não tem linha do tempo.
+        timelineBar.visibility = if (total == null) GONE else VISIBLE
+        val play = if (wav.paused) "▶ Continuar" else "Pausar"
+        if (playButton.text.toString() != play) playButton.text = play
+        highlight(loopButton, wav.loop)
+        loopButton.contentDescription = if (wav.loop) "Repetir ligado" else "Repetir desligado"
+        if (dragging) return
+        if (total != null && total > 0) timelineBar.progress = (wav.position * TIMELINE / total).toInt()
+        showTime(wav.position)
+    }
+
+    private fun showTime(frame: Long) {
+        val wav = player ?: return
+        fun clock(frames: Long) = (frames / wav.fileRate).let {
+            String.format(Locale.ROOT, "%d:%02d:%02d", it / 3600, it / 60 % 60, it % 60)
+        }
+        val time = wav.timeAt(frame)?.let {
+            SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.ROOT).format(Date(it)) + "  ·  "
+        }.orEmpty()
+        val text = time + clock(frame) + wav.total?.let { " / ${clock(it)}" }.orEmpty()
+        if (timelineText.text.toString() != text) timelineText.text = text
     }
 
     private fun toggleRecording() {
@@ -577,16 +674,22 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
             record(iq = false)
             return
         }
-        fun size(bytesPerSecond: Int) = "cerca de ${(bytesPerSecond * 60 / 1e6).roundToInt()} MB por minuto"
+        val room = maxOf(RecordingFile.room(activity), 0)
+        fun size(bytesPerSecond: Int): String {
+            val minutes = room / bytesPerSecond / 60
+            return "cerca de ${(bytesPerSecond * 60 / 1e6).roundToInt()} MB por minuto\nCabem " +
+                if (minutes < 60) "$minutes min" else "${minutes / 60} h ${minutes % 60} min"
+        }
         AlertDialog.Builder(activity).setTitle("O que gravar?")
             .setItems(arrayOf(
                 "Áudio\nWAV, ${size(AUDIO_RATE * 2)}",
-                "IQ, toda a faixa recebida\nWAV, ${size(receiver.rate * 4)}"
-            )) { _, which -> record(iq = which == 1) }
+                "IQ, toda a faixa recebida\n8 bits, como no RTL-SDR, ${size(receiver.rate * 2)}",
+                "IQ em 16 bits\n${size(receiver.rate * 4)}"
+            )) { _, which -> record(iq = which > 0, bits = if (which == 1) 8 else 16) }
             .setNegativeButton("Cancelar", null).show()
     }
 
-    private fun record(iq: Boolean) {
+    private fun record(iq: Boolean, bits: Int = 16) {
         val receiver = engine as? ReceiverEngine ?: return
         val center = if (iq) lastFrame?.center ?: return else null
         val context = activity.applicationContext
@@ -602,12 +705,13 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
             return
         }
         val wav = WavRecorder(
-            file.channel, if (iq) receiver.rate else AUDIO_RATE, if (iq) 2 else 1, minOf(room, WavRecorder.MAX_BYTES)
+            file.channel, if (iq) receiver.rate else AUDIO_RATE, if (iq) 2 else 1,
+            if (iq) room else minOf(room, WavRecorder.MAX_BYTES), bits
         ) { problem ->
             file.finish()
             activity.runOnUiThread { recorded("${problem?.let { "$it " }.orEmpty()}Gravação salva em ${file.location}") }
         }
-        val started = Recording(wav, center)
+        val started = Recording(wav, iq)
         recording = started
         receiver.recording = started
         // Com a tela apagada, o Android para a recepção.
@@ -1158,7 +1262,7 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
     private fun resetZoom() {
         plot.resetZoom()
         if (lastFrame?.tuned == false) {
-            if (source == SourceKind.FILE) iqFile?.let { recall(it.start, tuning.mode) }
+            if (source == SourceKind.FILE) iqFile?.let { recall((lastFrame?.center ?: it.center) + it.offset, tuning.mode) }
             else (engine as? ReceiverEngine)?.moveCenter(captureCenter(tuning.frequency))
         }
     }
@@ -1562,6 +1666,7 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         const val CONTROL = 0xFF172E4B.toInt()
         const val RIPPLE = 0x4063DEEF
         const val AUDIO_STEP = 10L
+        const val TIMELINE = 10_000
         const val MAX_CSV = 2_000_000
         const val AUDIO_TONE_WIDTH = 60
     }
@@ -1570,5 +1675,5 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
 /** Gravação IQ escolhida pelo usuário. */
 private data class IqFile(val uri: Uri, val name: String, val center: Long) {
     /** As gravações do app deixam a estação ao lado do centro. */
-    val start get() = if (name.startsWith("PT2VHF-IQ")) center + 15_000 else center
+    val offset get() = if (name.startsWith("PT2VHF-IQ")) 15_000 else 0
 }

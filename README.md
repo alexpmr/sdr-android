@@ -2,7 +2,7 @@
 
 Receptor SDR Android em versão alfa. A abertura apresenta a identidade PT2VHF com espectro e waterfall por cinco segundos em primeiro plano.
 
-A versão em desenvolvimento é **0.11.0-alpha**. Consulte o [histórico de versões](CHANGELOG.md), o [plano de trabalho](docs/plano-de-trabalho.md) e os relatórios de teste [do receptor](docs/testes-0.2.0.md), [dos gestos e do scanner](docs/testes-0.3.0.md), [do SSTV](docs/testes-0.4.0-sstv.md), [do RTL-SDR por USB](docs/testes-0.5.0-usb.md) e [da análise de áudio](docs/testes-0.6.0-audio.md).
+A versão em desenvolvimento é **0.12.0-alpha**. Consulte o [histórico de versões](CHANGELOG.md), o [plano de trabalho](docs/plano-de-trabalho.md) e os relatórios de teste [do receptor](docs/testes-0.2.0.md), [dos gestos e do scanner](docs/testes-0.3.0.md), [do SSTV](docs/testes-0.4.0-sstv.md), [do RTL-SDR por USB](docs/testes-0.5.0-usb.md) e [da análise de áudio](docs/testes-0.6.0-audio.md).
 
 ## Recepção
 
@@ -22,8 +22,8 @@ A versão em desenvolvimento é **0.11.0-alpha**. Consulte o [histórico de vers
 - O nível do canal é relativo em dBFS. **SQL** regula o squelch, com opção automática. A recepção é encerrada ao sair da tela do app e pode ser ligada novamente. O **✕** no topo ou o Voltar do Android fecham o app, depois de uma confirmação; o gesto de ir para a tela inicial apenas o minimiza.
 - Ao abrir, o app instalado pelo Google Play verifica se há versão nova e oferece a atualização. APK instalado à mão não recebe esse aviso.
 
-- **Gravar** salva em WAV o áudio, depois do squelch e do tratamento e sem depender do volume, ou toda a faixa IQ recebida. Os arquivos ficam em Download/PT2VHF SDR; no Android 9, na pasta do app. A gravação IQ termina se a faixa recebida mudar, e qualquer gravação termina ao sair do app.
-- **Arquivo WAV IQ**, no seletor de fonte, reproduz uma gravação do app ou de outro programa e recomeça no fim. Aceita PCM de 8 e 16 bits e float de 32, de 8 kS/s a 10 MS/s. O centro vem do nome do arquivo, como `145415000Hz`, ou é perguntado.
+- **Gravar** salva em WAV o áudio, depois do squelch e do tratamento e sem depender do volume, ou toda a faixa IQ recebida. Os arquivos ficam em Download/PT2VHF SDR; no Android 9, na pasta do app. A gravação IQ continua quando a faixa recebida muda, não tem o limite de 4 GB do WAV e guarda o horário e a frequência central de cada trecho; pode ser em 8 bits, como no RTL-SDR, ou 16. Qualquer gravação termina ao sair do app.
+- **Arquivo WAV IQ**, no seletor de fonte, reproduz uma gravação do app, do app para PC ou de outro programa, com waterfall, zoom, frequência, modo e decodificadores livres dentro da faixa gravada. A linha do tempo mostra o horário original, pausa e salta para qualquer ponto; **Repetir** recomeça no fim. Aceita PCM de 8 e 16 bits e float de 32, de 8 kS/s a 10 MS/s. O centro vem do nome do arquivo, como `145415000Hz`, ou é perguntado.
 - **Ruído**, **Notch** e **Equalizador** tratam o que se ouve e o que se grava em áudio. Os decodificadores recebem o som original.
 - **Decodificar** mostra pacotes APRS de 1200 baud, dígitos DTMF e o subtom CTCSS, em NFM ou pelo microfone, mesmo com o squelch fechado.
 - **CSV do CHIRP**, em Memórias, importa canais sem repetir os que já existem e exporta os salvos. Deslocamento e subtom de repetidora não são guardados.
@@ -58,7 +58,7 @@ Para a fonte USB, compile `verification/UsbDriverVerification.kt` junto com `Rad
 
 Para a análise de áudio, compile `verification/AudioVerification.kt` junto com `RadioModels.kt`, `RadioDsp.kt`, `SpectrumNavigation.kt` e `AudioAnalysis.kt`, e execute `io.github.alexpmr.sdrandroid.AudioVerificationKt`.
 
-Para gravação, WAV IQ, CSV, decodificadores e tratamento do áudio, compile `verification/ToolsVerification.kt` junto com `RadioModels.kt`, `Bands.kt`, `IqSources.kt`, `RadioDsp.kt`, `SstvWav.kt`, `AudioFx.kt`, `Tones.kt`, `Aprs.kt`, `MemoryCsv.kt` e `WavFiles.kt`, e execute `io.github.alexpmr.sdrandroid.ToolsVerificationKt`.
+Para gravação, WAV IQ, CSV, decodificadores e tratamento do áudio, compile `verification/ToolsVerification.kt` junto com `RadioModels.kt`, `Bands.kt`, `IqSources.kt`, `RadioDsp.kt`, `SstvWav.kt`, `AudioFx.kt`, `Tones.kt`, `Aprs.kt`, `MemoryCsv.kt`, `IqSession.kt` e `WavFiles.kt`, e execute `io.github.alexpmr.sdrandroid.ToolsVerificationKt`.
 
 Com o Android SDK instalado, `gradlew :verification:test` executa todas as suítes.
 
