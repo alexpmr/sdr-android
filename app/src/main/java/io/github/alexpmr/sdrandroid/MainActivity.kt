@@ -164,13 +164,24 @@ class MainActivity : Activity() {
         microphoneAnswered(requestCode, grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED)
     }
 
+    fun selectSstvWav() = openDocument("audio/*", SSTV_OPEN)
+
+    fun selectIqWav() = openDocument("audio/*", IQ_OPEN)
+
+    /** Cada app dá um tipo diferente ao CSV, por isso o seletor mostra todos os arquivos. */
+    fun selectMemoriesCsv() = openDocument("*/*", CSV_OPEN)
+
     @Suppress("DEPRECATION")
-    fun selectSstvWav() {
-        startActivityForResult(
-            Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("audio/*"),
-            SSTV_OPEN
-        )
-    }
+    private fun openDocument(type: String, request: Int) = startActivityForResult(
+        Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(type), request
+    )
+
+    @Suppress("DEPRECATION")
+    fun saveMemoriesCsv() = startActivityForResult(
+        Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+            .setType("text/csv").putExtra(Intent.EXTRA_TITLE, "PT2VHF-memorias.csv"),
+        CSV_SAVE
+    )
 
     @Suppress("DEPRECATION")
     fun saveSstvImage(image: Bitmap) {
@@ -195,6 +206,9 @@ class MainActivity : Activity() {
         }
         val uri = data?.data
         if (requestCode == SSTV_OPEN && resultCode == RESULT_OK && uri != null) receiver?.sstv?.openWav(uri)
+        if (requestCode == IQ_OPEN && resultCode == RESULT_OK && uri != null) receiver?.openIq(uri)
+        if (requestCode == CSV_OPEN && resultCode == RESULT_OK && uri != null) receiver?.importMemories(uri)
+        if (requestCode == CSV_SAVE && resultCode == RESULT_OK && uri != null) receiver?.exportMemories(uri)
         if (requestCode == SSTV_SAVE) {
             val image = imageToSave
             imageToSave = null
@@ -224,6 +238,9 @@ class MainActivity : Activity() {
         const val SSTV_OPEN = 302
         const val SSTV_SAVE = 303
         const val SOURCE_MIC = 304
+        const val IQ_OPEN = 305
+        const val CSV_OPEN = 306
+        const val CSV_SAVE = 307
     }
 }
 

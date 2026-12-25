@@ -13,12 +13,14 @@ internal class SplashView(context: Context) : View(context) {
     private val artwork = requireNotNull(context.getDrawable(R.drawable.splash_art))
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val version = "v" + context.packageManager.getPackageInfo(context.packageName, 0).versionName
+    /** Dia em que a versão foi gerada, posto pela compilação. */
+    private val date = "(${context.getString(R.string.version_date)})"
     private val barRadius = context.dp(2).toFloat()
     private var progress = 0f
 
     init {
         setBackgroundResource(R.color.launch_background)
-        contentDescription = "${context.getString(R.string.app_name)} $version"
+        contentDescription = "${context.getString(R.string.app_name)} $version $date"
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
     }
 
@@ -63,9 +65,17 @@ internal class SplashView(context: Context) : View(context) {
         canvas.drawRoundRect(left, top, left + barWidth * progress, bottom, barRadius, barRadius, paint)
 
         paint.color = SPLASH_MUTED
-        paint.textAlign = Paint.Align.CENTER
-        paint.textSize = 13 * resources.displayMetrics.scaledDensity
-        canvas.drawText(version, bounds.exactCenterX(), bottom + context.dp(8) - paint.ascent(), paint)
+        val sp = resources.displayMetrics.scaledDensity
+        paint.textSize = 10 * sp
+        val dateWidth = paint.measureText(date)
+        paint.textSize = 13 * sp
+        val gap = 4 * sp
+        val versionWidth = paint.measureText(version)
+        val start = bounds.exactCenterX() - (versionWidth + gap + dateWidth) / 2
+        val baseline = bottom + context.dp(8) - paint.ascent()
+        canvas.drawText(version, start, baseline, paint)
+        paint.textSize = 10 * sp
+        canvas.drawText(date, start + versionWidth + gap, baseline, paint)
     }
 }
 
