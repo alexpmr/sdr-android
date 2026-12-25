@@ -400,7 +400,7 @@ class ReceiverGestureVerification : Instrumentation() {
                 i[index] = (0.3 * cos(phase)).toFloat()
                 q[index] = (0.3 * sin(phase)).toFloat()
             }
-            recorder.write(i, q, i.size)
+            recorder.write(i, q, i.size, 145_555_000)
             SystemClock.sleep(3)
         }
         recorder.close()

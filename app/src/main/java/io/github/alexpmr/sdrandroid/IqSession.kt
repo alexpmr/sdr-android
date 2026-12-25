@@ -69,7 +69,7 @@ internal object IqSessionFormat {
         for (match in SEGMENT.findAll(text, maxOf(text.indexOf("\"segments\""), 0))) {
             val start = match.groupValues[1].toLongOrNull() ?: continue
             val time = match.groupValues[2].toDoubleOrNull() ?: continue
-            val center = match.groupValues[3].toDoubleOrNull()?.toLong()?.takeIf { it in 0..MAX_CENTER } ?: continue
+            val center = match.groupValues[3].toDoubleOrNull()?.toLong()?.takeIf { it in 1..MAX_CENTER } ?: continue
             if (start > (result.lastOrNull()?.start ?: -1)) result += IqSegment(start, Math.round(time * 1000), center)
         }
         return result
