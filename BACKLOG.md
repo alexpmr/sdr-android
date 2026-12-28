@@ -4,7 +4,23 @@ Os itens daqui só são implementados quando for pedida uma versão nova. Todo r
 
 ## Aberto
 
-Nenhum item no momento.
+### Decodificar e escutar DMR, D-STAR, P25 e C4FM (pedido em 28/12/2026)
+
+> backlog todas as versões: Decodificar e escutar DMR, D-STAR, P25, C4FM
+
+- **Pedido:** decodificar e escutar voz digital DMR, D-STAR, P25 e C4FM. C4FM foi lido como Yaesu System Fusion (YSF).
+- **O que mostrar:** áudio e metadados quando houver: indicativo ou ID, talkgroup, slot (DMR), NAC (P25), mensagens e GPS.
+- **Codecs e patentes (consultado em 28/12/2026, sem parecer jurídico):**
+  - D-STAR (AMBE) e P25 Fase 1 (IMBE): patentes dadas como expiradas ([KB9MWR](https://www.qsl.net/kb9mwr/projects/dv/codec/ambe.html), [Wikipedia](https://en.wikipedia.org/wiki/Multi-Band_Excitation)).
+  - DMR, P25 Fase 2 e YSF (AMBE+2): a patente [US8359197B2](https://patents.google.com/patent/US8359197B2/en), da DVSI, consta como ativa nos EUA até 20/05/2028. A situação no Brasil não foi verificada.
+  - A [mbelib](https://github.com/szechyjs/mbelib) tem código em licença ISC, mas avisa que o binário pode depender de licença de patente.
+- **Viabilidade:** o [DSD-neo](https://github.com/arancormonk/dsd-neo) declara os quatro modos e tem app Android próprio (arm64, Android 10 ou mais novo), sinal de que a decodificação cabe no celular. Não foi testado aqui.
+- **Caminhos:** embutir código nativo (o app hoje é Kotlin puro, sem NDK) ou escrever os decodificadores em Kotlin. O DSD-neo é GPL-3.0-or-later: embuti-lo obrigaria a distribuir o app inteiro nos termos da GPL.
+- **A decidir antes de implementar:**
+  - [ ] Qual dos dois caminhos seguir.
+  - [ ] Como tratar o AMBE+2 no Google Play. Uma opção é começar por D-STAR e P25 Fase 1 e mostrar só os metadados de DMR e YSF.
+- **Fora do escopo:** decifrar comunicações criptografadas e transmitir.
+- **Aceite:** com o dongle, ouvir voz inteligível e conferir os metadados em cada modo entregue, sem travar o waterfall.
 
 ## Resolvido
 
