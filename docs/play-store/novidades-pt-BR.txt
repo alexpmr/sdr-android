@@ -1,4 +1,3 @@
-• Replay completo: grave toda a faixa recebida e reabra como se fosse ao vivo, com waterfall, zoom, frequência e modo livres.
-• Linha do tempo com o horário original, pausa e salto para qualquer ponto.
-• Gravações longas, sem o limite de 4 GB, que continuam quando a faixa muda. Opção de 8 bits, com metade do tamanho.
-• As gravações abrem também no PT2VHF SDR Tool para PC, e vice-versa.
+• Correção: tocar em SSTV RX agora mostra o painel e já começa a escutar. Antes ele abria fora da parte visível da tela.
+• A escuta do SSTV continua depois que o dongle USB é aberto, e a tela não se apaga durante a recepção.
+• O painel mostra a frequência e o modo em escuta.

@@ -2,7 +2,7 @@
 
 Receptor SDR Android em versão alfa. A abertura apresenta a identidade PT2VHF com espectro e waterfall por cinco segundos em primeiro plano.
 
-A versão em desenvolvimento é **0.12.0-alpha**. Consulte o [histórico de versões](CHANGELOG.md), o [plano de trabalho](docs/plano-de-trabalho.md) e os relatórios de teste [do receptor](docs/testes-0.2.0.md), [dos gestos e do scanner](docs/testes-0.3.0.md), [do SSTV](docs/testes-0.4.0-sstv.md), [do RTL-SDR por USB](docs/testes-0.5.0-usb.md) e [da análise de áudio](docs/testes-0.6.0-audio.md).
+A versão em desenvolvimento é **0.12.1-alpha**. Consulte o [histórico de versões](CHANGELOG.md), o [plano de trabalho](docs/plano-de-trabalho.md) e os relatórios de teste [do receptor](docs/testes-0.2.0.md), [dos gestos e do scanner](docs/testes-0.3.0.md), [do SSTV](docs/testes-0.4.0-sstv.md), [do RTL-SDR por USB](docs/testes-0.5.0-usb.md) e [da análise de áudio](docs/testes-0.6.0-audio.md).
 
 ## Recepção
 
@@ -30,7 +30,7 @@ A versão em desenvolvimento é **0.12.0-alpha**. Consulte o [histórico de vers
 
 ## Recepção SSTV
 
-Abra **SSTV RX** no painel. Use **Áudio SDR** para decodificar o áudio demodulado da fonte selecionada no receptor. A decodificação recebe o PCM antes do volume e do squelch. **Microfone** captura o áudio do ambiente ou de uma entrada de áudio reconhecida pelo Android. **Abrir WAV** aceita áudio PCM de 16 bits, mono ou estéreo, de 8 a 96 kHz. A imagem aparece progressivamente e pode ser exportada com **Salvar PNG**.
+Toque em **SSTV RX**: o painel abre já na escuta da fonte selecionada e liga a recepção, se preciso. **Áudio SDR** volta a decodificar o áudio demodulado da fonte selecionada no receptor. A decodificação recebe o PCM antes do volume e do squelch. **Microfone** captura o áudio do ambiente ou de uma entrada de áudio reconhecida pelo Android. **Abrir WAV** aceita áudio PCM de 16 bits, mono ou estéreo, de 8 a 96 kHz. A imagem aparece progressivamente e pode ser exportada com **Salvar PNG**.
 
 Os modos implementados são Robot 36, Robot 72, Martin M1, Martin M2, Scottie S1, Scottie S2 e PD120. Com a fonte Microfone ligada, o SSTV usa a mesma captura do espectro. O receptor usa o cabeçalho VIS e verifica a paridade antes de começar o quadro. [Temporização dos modos SSTV](https://www.classicsstv.com/downloads/daytonpaper.pdf)
 

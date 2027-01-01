@@ -99,7 +99,7 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
     }
     private val message = label("", 13f, SPLASH_MUTED).apply { visibility = GONE }
     val sstv = SstvPanel(
-        activity, { engine != null }, { engine is AudioEngine }, { stop() }
+        activity, { engine != null }, { engine is AudioEngine }, { start() }, { stop() }
     )
     private val frequency = label("", 34f, SPLASH_WHITE, true).apply {
         gravity = Gravity.CENTER
@@ -200,6 +200,7 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
     }
     private val memoryButton = compact { showMemories() }.apply { text = "Memórias" }
     private val recordButton = compact { toggleRecording() }.apply { text = "Gravar" }
+    private val sstvButton = compact { toggleSstv() }.apply { text = "SSTV RX" }
     private val decoderButton = compact { toggleDecoders() }.apply { text = "Decodificar" }
     private val decoders = DecoderPanel(activity, { text, action -> control(text, action = action) }) {
         recall(145_570_000, RadioMode.NFM)
@@ -324,14 +325,7 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         }, spaced(8))
         content.addView(audioTools, spaced(8))
         content.addView(row {
-            addView(compact {
-                if (sstv.visibility == VISIBLE) {
-                    sstv.stop()
-                    sstv.visibility = GONE
-                } else {
-                    sstv.visibility = VISIBLE
-                }
-            }.apply { text = "SSTV RX" }, LinearLayout.LayoutParams(0, dp(42), 1f))
+            addView(sstvButton, LinearLayout.LayoutParams(0, dp(42), 1f))
             for (button in listOf(decoderButton, memoryButton, recordButton)) {
                 addView(button, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginStart = dp(5) })
             }
@@ -364,7 +358,7 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         timeline.visibility = GONE
         removeCallbacks(analyzeMode)
         running.close()
-        sstv.radioStopped()
+        sstv.radioStopped(reason)
         audioManager.abandonAudioFocusRequest(audioFocus)
         plot.clear()
         lastFrame = null
@@ -392,9 +386,15 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         }
     }
 
-    fun microphoneDenied() = showMessage(
+    fun microphoneDenied() = notStarted(
         "Sem a permissão do microfone não há áudio para analisar. Libere-a nas configurações do app no Android ou escolha outra fonte."
     )
+
+    /** O aviso fica no alto da tela; quem abriu o SSTV está vendo o painel, mais abaixo. */
+    private fun notStarted(reason: String?) {
+        showMessage(reason)
+        sstv.radioStopped(reason)
+    }
 
     fun analyzeMicrophone() {
         if (engine != null || source != SourceKind.MICROPHONE) return
@@ -434,7 +434,7 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
     fun usbFailed(reason: String?) {
         status.text = "DESLIGADO"
         status.setTextColor(SPLASH_MUTED)
-        showMessage(reason)
+        notStarted(reason)
     }
 
     private fun receive(source: IqSource): Boolean {
@@ -442,7 +442,7 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
             source.close()
             status.text = "DESLIGADO"
             status.setTextColor(SPLASH_MUTED)
-            showMessage("O Android não liberou a saída de áudio.")
+            notStarted("O Android não liberou a saída de áudio.")
             return false
         }
         val token = ++session
@@ -474,6 +474,7 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         if (session == token) {
             status.text = text
             status.setTextColor(ACCENT)
+            sstv.radioStarted()
             detectedAt = null
             scheduleMode()
         }
@@ -594,7 +595,7 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
                         status.text = "DESLIGADO"
                         status.setTextColor(SPLASH_MUTED)
                     }
-                    if (session == token) showMessage(
+                    if (session == token) notStarted(
                         "Não foi possível abrir o arquivo IQ: ${opened.exceptionOrNull()?.localizedMessage ?: "formato inválido"}"
                     )
                 } else {
@@ -739,6 +740,8 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         recordButton.text = text
         recordButton.contentDescription = "Parar a gravação"
     }
+
+    private fun toggleSstv() = highlight(sstvButton, sstv.toggle())
 
     private fun toggleDecoders() {
         val open = decoders.toggle()
