@@ -8,6 +8,15 @@ Nenhum item no momento.
 
 ## Resolvido
 
+### 0.12.1-alpha (pedido em 01/01/2027)
+
+> versão android não funcionou rx de sstv. cliquei para usar o recurso e não aconteceu nada.
+
+- [x] SSTV RX abre o painel na parte visível e já começa a escutar.
+- [x] A escuta do SSTV sobrevive à abertura do dongle pelo driver USB.
+
+Falta conferir com o dongle e uma transmissão SSTV real.
+
 ### 0.12.0-alpha (pedido em 25/12/2026)
 
 > backlog versão pc, uma forma de se gravar um período para dar replay depois, mas não só o áudio, tudo e poder dar zoom, mudar frequencia, etc.. como se fosse ao vivo

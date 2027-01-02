@@ -1,5 +1,12 @@
 # Histórico do PT2VHF SDR Tool
 
+## 0.12.1-alpha (01/01/2027)
+
+- Correção: tocar em **SSTV RX** parecia não fazer nada, porque o painel abria abaixo da parte visível da tela. Agora a tela rola até ele e o botão fica destacado.
+- Um toque em **SSTV RX** já liga a recepção e começa a escutar a fonte selecionada. O painel mostra a frequência e o modo em escuta, ou por que a recepção não começou.
+- Correção: a escuta do SSTV podia ser interrompida quando o driver USB abria o dongle. Ela também volta sozinha ao religar a recepção com o painel aberto.
+- A tela não se apaga enquanto o SSTV está na escuta.
+
 ## 0.12.0-alpha (25/12/2026)
 
 - **Replay completo**: a gravação IQ reabre como se fosse ao vivo, agora com linha do tempo, horário original, pausa, salto para qualquer ponto e repetição opcional.

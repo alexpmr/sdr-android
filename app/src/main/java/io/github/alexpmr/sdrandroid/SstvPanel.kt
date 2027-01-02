@@ -1,11 +1,13 @@
 package io.github.alexpmr.sdrandroid
 
 import android.graphics.Bitmap
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.SystemClock
 import android.view.Gravity
+import android.view.View
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -16,6 +18,7 @@ internal class SstvPanel(
     private val activity: MainActivity,
     private val isRadioOn: () -> Boolean,
     private val isMicrophoneOn: () -> Boolean,
+    private val startRadio: () -> Unit,
     private val stopRadio: () -> Unit
 ) : LinearLayout(activity) {
     @Volatile private var session: Session? = null
@@ -36,13 +39,45 @@ internal class SstvPanel(
         setPadding(activity.dp(10), activity.dp(8), activity.dp(10), activity.dp(10))
         addView(text("Recepção SSTV", 16f).apply { setTypeface(typeface, Typeface.BOLD) })
         addView(bar(
-            button("Áudio SDR") { beginSdr() },
+            button("Áudio SDR") { listen() },
             button("Microfone") { activity.requestSstvMicrophone() },
             button("Abrir WAV") { activity.selectSstvWav() }
         ))
         addView(status, LayoutParams(-1, -2).apply { topMargin = activity.dp(5) })
+        addView(text(
+            "A imagem aparece sozinha quando uma transmissão começa. Frequências comuns: 145,800 MHz em NFM (ISS) e " +
+                "14,230 MHz em USB. Pelo microfone, aproxime o aparelho do rádio.", 12f
+        ).apply { setTextColor(SPLASH_MUTED) })
         addView(preview, LayoutParams(-1, activity.dp(210)).apply { topMargin = activity.dp(8) })
         addView(bar(stopButton, saveButton))
+    }
+
+    /** Abre o painel já na escuta, ou o fecha. Devolve se ficou aberto. */
+    fun toggle(): Boolean {
+        if (visibility == VISIBLE) {
+            stop()
+            visibility = GONE
+            return false
+        }
+        visibility = VISIBLE
+        reveal(this) // O painel fica abaixo da parte visível da tela.
+        if (session == null) listen()
+        return true
+    }
+
+    /** Escuta a fonte escolhida no receptor, ligando-o se preciso. */
+    private fun listen() {
+        if (isRadioOn()) beginSdr()
+        else {
+            stop()
+            status.text = "Ligando a recepção…"
+            startRadio()
+        }
+    }
+
+    /** O driver USB abre outra tela e interrompe a escuta, que volta aqui quando a recepção começa. */
+    fun radioStarted() {
+        if (visibility == VISIBLE && session == null) beginSdr()
     }
 
     fun startMicrophone() {
@@ -62,7 +97,7 @@ internal class SstvPanel(
                     val count = input.read(samples)
                     if (!receivedAudio) {
                         receivedAudio = true
-                        post { if (session === job) status.text = "Microfone · aguardando VIS…" }
+                        post { if (session === job) status.text = "Microfone · aguardando uma imagem…" }
                     }
                     decoder.accept(samples, count)
                 }
@@ -73,7 +108,7 @@ internal class SstvPanel(
 
     fun openWav(uri: Uri) {
         stopRadio()
-        val job = begin(Input.WAV, "Arquivo WAV · procurando VIS…")
+        val job = begin(Input.WAV, "Arquivo WAV · procurando uma imagem…")
         runInput(job) {
             val input = activity.contentResolver.openInputStream(uri)
                 ?: throw IOException("Não foi possível abrir o arquivo.")
@@ -110,7 +145,9 @@ internal class SstvPanel(
             job.frequency = frequency
             job.radioMode = mode
             post {
-                if (session === job) status.text = "${job.label} · aguardando VIS…"
+                if (session === job) status.text = job.label +
+                    (if (job.label == Input.SDR.label) " · ${mhz(frequency, 4)} MHz ${mode.label}" else "") +
+                    " · aguardando uma imagem…"
             }
         }
         job.radioDecoder?.accept(samples, count)
@@ -118,10 +155,10 @@ internal class SstvPanel(
 
     fun isRunning() = session != null
 
-    fun radioStopped() {
-        if (session?.input == Input.SDR) {
-            stop("${session?.label} · recepção encerrada.")
-        }
+    fun radioStopped(reason: String? = null) {
+        val current = session
+        if (current?.input == Input.SDR) stop(reason ?: "${current.label} · recepção encerrada.")
+        else if (current == null && visibility == VISIBLE) status.text = reason ?: "A recepção está desligada."
     }
 
     fun stop(message: String = "Recepção SSTV interrompida.") {
@@ -129,12 +166,13 @@ internal class SstvPanel(
         session = null
         current.worker?.interrupt()
         stopButton.isEnabled = false
+        keepScreenOn = false
         status.text = message
     }
 
     private fun beginSdr() {
         val label = if (isMicrophoneOn()) Input.MIC.label else Input.SDR.label
-        begin(Input.SDR, "$label · " + if (isRadioOn()) "aguardando VIS…" else "ligue o receptor.", label)
+        begin(Input.SDR, "$label · aguardando uma imagem…", label)
     }
 
     /** O microfone tem um dono por vez: libera a captura do SSTV antes da análise de áudio. */
@@ -147,6 +185,8 @@ internal class SstvPanel(
         val job = Session(input, label)
         session = job
         stopButton.isEnabled = true
+        // Uma imagem leva até dois minutos, e com a tela apagada o Android para a recepção.
+        keepScreenOn = true
         status.text = message
         return job
     }
@@ -162,6 +202,7 @@ internal class SstvPanel(
                 if (session === job) {
                     session = null
                     stopButton.isEnabled = false
+                    keepScreenOn = false
                     if (result != null) status.text = result
                 }
             }
@@ -203,8 +244,15 @@ internal class SstvPanel(
         val image = Bitmap.createBitmap(event.pixels, event.mode.width, event.mode.height, Bitmap.Config.ARGB_8888)
         bitmap = image
         preview.setImageBitmap(image)
-        preview.visibility = VISIBLE
+        if (preview.visibility != VISIBLE) {
+            preview.visibility = VISIBLE
+            reveal(preview)
+        }
         saveButton.isEnabled = true
+    }
+
+    private fun reveal(view: View) = view.post {
+        view.requestRectangleOnScreen(Rect(0, 0, view.width, view.height))
     }
 
     private fun bar(vararg actions: TextView) = LinearLayout(activity).apply {

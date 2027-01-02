@@ -330,6 +330,22 @@ class ReceiverGestureVerification : Instrumentation() {
         SystemClock.sleep(1_000)
         notes.add("OK | decodificadores | APRS com posição, DTMF e CTCSS de um arquivo IQ em NFM")
 
+        val picture = File(targetContext.cacheDir, "sstv_145555000Hz.wav")
+        writeNfm(picture, robot36(lines = 60), tone = 0.0)
+        runOnMainSync { screen.openIq(Uri.fromFile(picture), picture.name) }
+        awaitStill { it.text == "Arquivo IQ  ▾" }
+        tap(awaitStill { it.text == "SSTV RX" })
+        awaitShown { it.text == "Áudio SDR · 145,5700 MHz NFM · aguardando uma imagem…" }
+        check(isSelected("SSTV RX"))
+        awaitShown { it.description == "Imagem recebida por SSTV" }
+        awaitShown { Regex("Áudio SDR · Robot 36 · 5\\d/240 linhas").matches(it.text) }
+        screenshot("sstv")
+        tap(awaitText("Desligar"))
+        awaitText("DESLIGADO")
+        tap(awaitStill { it.text == "SSTV RX" })
+        SystemClock.sleep(1_000)
+        notes.add("OK | SSTV | um toque liga a recepção, mostra o painel e monta a imagem de um arquivo IQ em NFM")
+
         val csv = File(targetContext.cacheDir, "memorias.csv")
         csv.writeText("Location,Name,Frequency,Mode\n0,Repetidora CHIRP,146.970000,FM\n1,Repetidora CHIRP,146.970000,FM\n")
         runOnMainSync { screen.importMemories(Uri.fromFile(csv)) }
@@ -386,7 +402,35 @@ class ReceiverGestureVerification : Instrumentation() {
                 (0.3 * sin(turn * DTMF_LOW[row]) + 0.3 * sin(turn * high)).toFloat()
             } + FloatArray(AUDIO_RATE / 10)
         }
-        audio = audio + FloatArray(AUDIO_RATE)
+        writeNfm(file, audio + FloatArray(AUDIO_RATE), tone = 0.1)
+    }
+
+    /** Barras verticais em Robot 36, com o cabeçalho VIS. */
+    private fun robot36(lines: Int): FloatArray {
+        val samples = ArrayList<Float>()
+        var phase = 0.0
+        var end = 0.0
+        fun tone(hz: Int, ms: Double) {
+            end += ms * AUDIO_RATE / 1_000
+            while (samples.size < end) {
+                samples.add((0.7 * sin(phase)).toFloat())
+                phase += 2 * PI * hz / AUDIO_RATE
+            }
+        }
+        tone(1_900, 300.0); tone(1_200, 10.0); tone(1_900, 300.0); tone(1_200, 30.0)
+        val code = 8 or 0x80 // Robot 36 com a paridade par.
+        for (bit in 0..7) tone(if (code shr bit and 1 == 1) 1_100 else 1_300, 30.0)
+        tone(1_200, 30.0)
+        for (line in 0 until lines) {
+            tone(1_200, 9.0); tone(1_500, 3.0)
+            for (bar in 0..7) tone(1_600 + 90 * bar, 11.0)
+            tone(if (line % 2 == 0) 1_500 else 2_300, 4.5); tone(1_900, 1.5)
+            for (bar in 0..7) tone(if ((bar + line) % 2 == 0) 1_700 else 2_100, 5.5)
+        }
+        return samples.toFloatArray() + FloatArray(AUDIO_RATE)
+    }
+
+    private fun writeNfm(file: File, audio: FloatArray, tone: Double) {
         val rate = 240_000
         val recorder = WavRecorder(RandomAccessFile(file, "rw").channel, rate, 2) {}
         var phase = 0.0
@@ -395,8 +439,8 @@ class ReceiverGestureVerification : Instrumentation() {
         for (block in 0 until audio.size * 5 / i.size) {
             for (index in i.indices) {
                 val sample = block * i.size + index
-                val tone = 0.1 * sin(2 * PI * 100 * sample / rate)
-                phase += 2 * PI * (15_000 + 3_000 * (audio[sample / 5] + tone)) / rate
+                val subtone = tone * sin(2 * PI * 100 * sample / rate)
+                phase += 2 * PI * (15_000 + 3_000 * (audio[sample / 5] + subtone)) / rate
                 i[index] = (0.3 * cos(phase)).toFloat()
                 q[index] = (0.3 * sin(phase)).toFloat()
             }
@@ -533,9 +577,12 @@ class ReceiverGestureVerification : Instrumentation() {
         notes.add("OK | marcador | toque em ${marked.text}, ir ao pico, scanner e entrada em Hz")
 
         tap(awaitText("SSTV RX"))
-        tap(awaitText("Microfone"))
-        awaitText("Microfone · aguardando VIS…")
+        awaitShown { it.text == "Microfone · aguardando uma imagem…" }
         awaitText("ANALISANDO")
+        tap(awaitText("Desligar"))
+        awaitText("Microfone · recepção encerrada.")
+        tap(awaitText("Ligar"))
+        awaitText("Microfone · aguardando uma imagem…")
         tap(awaitText("Desligar"))
         awaitText("Microfone · recepção encerrada.")
         tap(awaitText("SSTV RX"))
@@ -593,7 +640,7 @@ class ReceiverGestureVerification : Instrumentation() {
     private fun verifySstv() {
         tap(awaitText("SSTV RX"))
         tap(awaitText("Microfone"))
-        awaitText("Microfone · aguardando VIS…")
+        awaitText("Microfone · aguardando uma imagem…")
         notes.add("OK | microfone | AudioRecord entregou PCM ao decodificador SSTV")
         tap(awaitText("Parar"))
 
@@ -610,8 +657,6 @@ class ReceiverGestureVerification : Instrumentation() {
         setDialogField(1, port.toString())
         clickDialog("Selecionar")
         tap(awaitText("Áudio SDR"))
-        awaitText("Áudio SDR · ligue o receptor.")
-        tap(awaitText("Ligar"))
         awaitNode(timeoutMs = 60_000) { it.text == "Áudio SDR · Robot 36 · 240/240 linhas" }
         awaitNode { it.description == "Imagem recebida por SSTV" }
         notes.add("OK | rtl_tcp → receptor NFM → SSTV | quadro Robot 36 completo, 240 linhas no Android")
@@ -626,8 +671,12 @@ class ReceiverGestureVerification : Instrumentation() {
 
         selectFrequency("145,430")
         tap(awaitText("AM"))
-        tap(awaitText("Ligar"))
+        tap(awaitText("SSTV RX"))
+        awaitShown { it.text == "Áudio SDR · 145,4300 MHz AM · aguardando uma imagem…" }
         awaitText("RECEBENDO")
+        tap(awaitStill { it.text == "SSTV RX" })
+        SystemClock.sleep(1_000)
+        notes.add("OK | SSTV por USB | um toque abre o driver, e a escuta continua depois dele")
         val range = awaitRange()
         check(abs(range.center - 145_415_000) <= 1_000 && abs(range.width - 960_000) <= 2_000)
         val level = awaitLevel { it > -20 }
@@ -1023,6 +1072,17 @@ class ReceiverGestureVerification : Instrumentation() {
             SystemClock.sleep(130)
         } while (SystemClock.uptimeMillis() < deadline)
         error("Controle não encontrado: " + nodes.map { it.text }.filter { it.isNotBlank() }.joinToString(", "))
+    }
+
+    /** Espera o controle aparecer sem rolar a tela, como quem só olha para ela. */
+    private fun awaitShown(predicate: (Node) -> Boolean) {
+        val deadline = SystemClock.uptimeMillis() + 23_000
+        while (snapshotNow().none(predicate)) {
+            check(SystemClock.uptimeMillis() < deadline) {
+                "Fora da parte visível: " + snapshotNow().map { it.text }.filter { it.isNotBlank() }.joinToString(", ")
+            }
+            SystemClock.sleep(130)
+        }
     }
 
     /** Espera o controle parar no lugar: um toque durante a rolagem ou o layout cairia fora dele. */
