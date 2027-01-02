@@ -741,7 +741,9 @@ internal class ReceiverScreen(private val activity: MainActivity) : FrameLayout(
         recordButton.contentDescription = "Parar a gravação"
     }
 
-    private fun toggleSstv() = highlight(sstvButton, sstv.toggle())
+    private fun toggleSstv() {
+        highlight(sstvButton, sstv.toggle())
+    }
 
     private fun toggleDecoders() {
         val open = decoders.toggle()
